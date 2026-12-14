@@ -1,4 +1,4 @@
-name: Sunucuya dağıt
+name: Sunucuya dağıt (Kokpit Demo)
 
 on:
   push:
@@ -14,13 +14,17 @@ jobs:
     steps:
       - name: Sunucuyu güncelle
         env:
-          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SSH_KEY: ${{ secrets.DEMO_SERVER_SSH_KEY }}
           TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
         run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "DEMO_SERVER_SSH_KEY tanımlı değil, dağıtım atlandı."
+            exit 0
+          fi
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keygen -l -f ~/.ssh/id_ed25519
           echo "Hedef ortam: $TARGET"
+          # Sunucudaki anahtar yalnızca kokpit-demo-deploy.sh betiğini çalıştırabilir
           ssh -o StrictHostKeyChecking=accept-new debian@213.32.21.117 "$TARGET"
           echo "Bitti"
