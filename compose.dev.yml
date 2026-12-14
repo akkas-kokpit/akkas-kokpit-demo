@@ -1,29 +1,54 @@
-# Test ortamı: develop dalı, ortak dev veritabanı
+# Kokpit Demo – Test (develop dalı). Akkaş Kokpit ile aynı sunucuda çalışır;
+# konteyner, ağ, volume ve port adları ayrıdır, Akkaş Kokpit'e dokunmaz.
+name: kokpit-demo-dev
+
 services:
+  database:
+    image: postgres:16-alpine
+    container_name: kokpit-demo-dev-database
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kokpit_demo_dev
+      POSTGRES_USER: kokpit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - kokpit_demo_dev_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kokpit -d kokpit_demo_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - kokpit_demo_dev_network
+
   backend:
-    env_file:
-      - ./.env.pdks-dev
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: akkas-kokpit-dev-backend
+    container_name: kokpit-demo-dev-backend
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 4001
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/kokpit_demo_dev
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRES_IN: 8h
-      CORS_ORIGIN: ${CORS_ORIGIN}
-      API_PUBLIC_URL: http://213.32.21.117:8093
+      CORS_ORIGIN: ${APP_PUBLIC_URL}
+      API_PUBLIC_URL: ${APP_PUBLIC_URL}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL}
       INITIAL_PASSWORD: ${INITIAL_PASSWORD}
       REPORT_UPLOAD_DIR: /app/uploads/reports
       CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
       OFFER_FILE_DIR: /app/uploads/offers
       GOTENBERG_URL: http://gotenberg:3000
       PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
-      TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
-      # Kapso (WhatsApp tahsilat). Boşsa Cari Borçlar'da gönderim kapalı kalır.
+      # QR kodları burada; QR'ın geçerli olduğu konumlar Hesap Yönetimi > QR Lokasyonları'ndan
+      PDKS_QR_CODE: "${PDKS_QR_CODE}"
+      PDKS_QR_OUT_CODE: "${PDKS_QR_OUT_CODE}"
+      # Teşvik Kokpit / OSGB'den gelen kayıtlar için anahtarlar (boşsa kapalı)
+      TESVIK_INTEGRATION_API_KEY: "${TESVIK_INTEGRATION_API_KEY:-}"
+      OSGB_INTEGRATION_API_KEY: "${OSGB_INTEGRATION_API_KEY:-}"
+      # Kapso (WhatsApp tahsilat). Boşsa gönderim kapalı kalır.
       KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
       KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
       KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
@@ -33,29 +58,35 @@ services:
       # Telefon bildirimi (Web Push): npx web-push generate-vapid-keys
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
-      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:bilgi@akkasgroup.com}"
-      # Günlük rapor hatırlatması (telefon bildirimi, varsayılan kapalı)
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:bilgi@example.com}"
       DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
       DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
-      OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
+      # E-posta. MAIL_ENABLED=false iken hiç e-posta gönderilmez.
+      MAIL_ENABLED: "${MAIL_ENABLED:-false}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
     ports:
-      - "127.0.0.1:8094:4001"
+      - "127.0.0.1:8098:4001"
     volumes:
-      - akkas_kokpit_dev_uploads:/app/uploads
+      - kokpit_demo_dev_uploads:/app/uploads
+    depends_on:
+      database:
+        condition: service_healthy
     networks:
-      - akkas_kokpit_dev_network
-      - akkas_kokpit_dev_db
-      - tesvik_kokpit_integration
+      - kokpit_demo_dev_network
 
-  # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı).
-  # Dışarıya port açılmaz; sadece backend ulaşır.
+  # Word → PDF çevirme servisi. Dışarıya port açılmaz.
   gotenberg:
     image: gotenberg/gotenberg:8
-    container_name: akkas-kokpit-dev-gotenberg
+    container_name: kokpit-demo-dev-gotenberg
     restart: unless-stopped
     command: ["gotenberg", "--api-timeout=180s"]
     networks:
-      - akkas_kokpit_dev_network
+      - kokpit_demo_dev_network
 
   frontend:
     build:
@@ -64,28 +95,21 @@ services:
       args:
         NEXT_PUBLIC_API_URL: /api
         BACKEND_INTERNAL_URL: http://backend:4001
-    container_name: akkas-kokpit-dev-frontend
+    container_name: kokpit-demo-dev-frontend
     restart: unless-stopped
     environment:
       NODE_ENV: production
     ports:
-      - "0.0.0.0:8093:3000"
+      - "0.0.0.0:8097:3000"
     depends_on:
       - backend
     networks:
-      - akkas_kokpit_dev_network
+      - kokpit_demo_dev_network
 
 volumes:
-  akkas_kokpit_dev_uploads:
+  kokpit_demo_dev_database:
+  kokpit_demo_dev_uploads:
 
 networks:
-  akkas_kokpit_dev_network:
-    name: akkas-kokpit-dev-network
-  # Nazlı'nın kurduğu dev veritabanının ağı (~/akkas-kokpit)
-  akkas_kokpit_dev_db:
-    external: true
-    name: akkas-kokpit_default
-
-  tesvik_kokpit_integration:
-    external: true
-    name: tesvik-kokpit-dev-integration
+  kokpit_demo_dev_network:
+    name: kokpit-demo-dev-network
