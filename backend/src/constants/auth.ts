@@ -1,0 +1,1 @@
+export const SESSION_DURATION_MS = 20 * 60 * 60 * 1000;

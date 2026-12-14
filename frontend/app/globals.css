@@ -1,0 +1,402 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --font-heading: var(--font-plex-sans);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-warning-muted: var(--warning-muted);
+  --color-warning-border: var(--warning-border);
+  --color-subtle: var(--subtle);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+/*
+ * Kokpit teması: turkuaz tonları, butonlar ve sidebar koyu petrol.
+ * Renkler sadece burada değişir; ekranlar bg-primary, bg-card gibi isimleri kullanır.
+ *   Koyu petrol (primary): ana butonlar ("Kişi ekle", "Giriş yap", "Ata"), sidebar ile aynı renk
+ *   Turkuaz (ring, accent): seçili / aktif durumlar, odak çizgisi, vurgular
+ */
+:root {
+  color-scheme: light;
+
+  --radius: 0.625rem;
+
+  /* Zemin ve yazı */
+  --background: #eef7f8;
+  --foreground: #0b2a33;
+
+  --card: #ffffff;
+  --card-foreground: #0b2a33;
+  --popover: #ffffff;
+  --popover-foreground: #0b2a33;
+
+  /* Ana buton: sidebar ile aynı koyu petrol */
+  --primary: #0b3f4c;
+  --primary-foreground: #ffffff;
+
+  /* İkincil zeminler: çok açık turkuaz */
+  --secondary: #dff1f3;
+  --secondary-foreground: #0b2a33;
+  --muted: #dff1f3;
+  --muted-foreground: #3f6069;
+  --subtle: #5b7378;
+
+  /* Seçili / aktif durumlar: turkuaz */
+  --accent: #cdeef2;
+  --accent-foreground: #0b2a33;
+
+  --destructive: #d93f36;
+
+  --border: #cfe5e8;
+  --input: #b3d9df;
+  --ring: #1fa3b0;
+
+  --warning: #8a5a00;
+  --warning-muted: #fff4dc;
+  --warning-border: #f0d08a;
+
+  /* Grafikler: turkuazdan koyu petrole */
+  --chart-1: #1fa3b0;
+  --chart-2: #0b3f4c;
+  --chart-3: #5cc8d4;
+  --chart-4: #155c6d;
+  --chart-5: #a7e3ea;
+
+  /* Koyu sidebar (değişmedi) */
+  --sidebar: #0b3f4c;
+  --sidebar-foreground: #d4f1f8;
+  --sidebar-primary: #6ad6f0;
+  --sidebar-primary-foreground: #06323d;
+  --sidebar-accent: #155c6d;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1b5464;
+  --sidebar-ring: #6ad6f0;
+}
+
+/*
+ * Koyu tema: header'daki ay/güneş butonu <html> etiketine data-theme="dark" yazar.
+ * (Sınıf değil nitelik: React sayfa geçişlerinde <html> sınıfını yeniden yazıyor.)
+ * Aynı isimler, lacivert zemin üzerinde kurumsal mavi vurgular.
+ *   Primary koyu temada maviye döner; koyu zeminde koyu petrol buton görünmezdi.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Zemin ve yazı */
+  --background: #0b1426;
+  --foreground: #e4ebf5;
+
+  --card: #111d35;
+  --card-foreground: #e4ebf5;
+  --popover: #14223d;
+  --popover-foreground: #e4ebf5;
+
+  /* Ana buton: kurumsal mavi, üstünde beyaz yazı */
+  --primary: #4c8df6;
+  --primary-foreground: #ffffff;
+
+  /* İkincil zeminler: kartın biraz açığı */
+  --secondary: #1a2946;
+  --secondary-foreground: #e4ebf5;
+  --muted: #172540;
+  --muted-foreground: #a0b0c9;
+  --subtle: #8898b3;
+
+  /* Seçili / aktif durumlar */
+  --accent: #1d3050;
+  --accent-foreground: #e4ebf5;
+
+  --destructive: #f2665d;
+
+  --border: #23345a;
+  --input: #2e4470;
+  --ring: #5b9bff;
+
+  --warning: #f3c46a;
+  --warning-muted: #2e2510;
+  --warning-border: #6e5214;
+
+  /* Grafikler: maviden açık maviye */
+  --chart-1: #4c8df6;
+  --chart-2: #a9c8fb;
+  --chart-3: #2c5fb8;
+  --chart-4: #7fb0ff;
+  --chart-5: #d6e4fd;
+
+  /* Sidebar ve üst çubuk: zeminden bir ton koyu */
+  --sidebar: #081020;
+  --sidebar-foreground: #c9d6ea;
+  --sidebar-primary: #7fb0ff;
+  --sidebar-primary-foreground: #0a1a38;
+  --sidebar-accent: #1a2c4d;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #18264a;
+  --sidebar-ring: #7fb0ff;
+}
+
+/*
+ * Koyu temada ekranlardaki sabit "teal" sınıfları (seçili çipler, rozetler…) maviye döner;
+ * böylece lacivert zeminde yeşilimsi vurgu kalmaz. Açık temada teal olduğu gibi.
+ * Değerler Tailwind'in blue paletiyle aynı.
+ */
+[data-theme="dark"] {
+  --color-teal-50: oklch(97% 0.014 254.604);
+  --color-teal-100: oklch(93.2% 0.032 255.585);
+  --color-teal-200: oklch(88.2% 0.059 254.128);
+  --color-teal-300: oklch(80.9% 0.105 251.813);
+  --color-teal-400: oklch(70.7% 0.165 254.624);
+  --color-teal-500: oklch(62.3% 0.214 259.815);
+  --color-teal-600: oklch(54.6% 0.245 262.881);
+  --color-teal-700: oklch(48.8% 0.243 264.376);
+  --color-teal-800: oklch(42.4% 0.199 265.638);
+  --color-teal-900: oklch(37.9% 0.146 265.522);
+  --color-teal-950: oklch(28.2% 0.091 267.935);
+}
+
+/*
+ * Hazır renkler: header'daki görünüm panelinden seçilir, <html data-accent="pembe"> yazar.
+ * Kurumsal renkte nitelik yazılmaz; yukarıdaki :root ve koyu tema renkleri olduğu gibi kalır.
+ * Her renk sadece bir ton (--tema-h, 0–360) ve doygunluk çarpanı (--tema-c) verir;
+ * bütün değişkenler aşağıda bu ikisinden hesaplanır.
+ * Yeni renk: buraya bir satır, lib/theme.ts → ACCENTS listesine aynı adla bir kayıt.
+ */
+[data-accent="mavi"]   { --tema-h: 255; --tema-c: 1; }
+[data-accent="lila"]   { --tema-h: 300; --tema-c: 0.85; }
+[data-accent="pembe"]  { --tema-h: 352; --tema-c: 0.95; }
+[data-accent="mercan"] { --tema-h: 30;  --tema-c: 0.95; }
+[data-accent="yesil"]  { --tema-h: 155; --tema-c: 0.8; }
+[data-accent="grafit"] { --tema-h: 250; --tema-c: 0.12; }
+
+/* Açık tema + seçili renk */
+:root[data-accent] {
+  --background: oklch(0.975 calc(0.012 * var(--tema-c)) var(--tema-h));
+  --foreground: oklch(0.26 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+
+  --primary: oklch(0.44 calc(0.13 * var(--tema-c)) var(--tema-h));
+  --primary-foreground: #ffffff;
+
+  --secondary: oklch(0.95 calc(0.025 * var(--tema-c)) var(--tema-h));
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.95 calc(0.025 * var(--tema-c)) var(--tema-h));
+  --muted-foreground: oklch(0.46 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --subtle: oklch(0.54 calc(0.03 * var(--tema-c)) var(--tema-h));
+
+  --accent: oklch(0.925 calc(0.045 * var(--tema-c)) var(--tema-h));
+  --accent-foreground: var(--foreground);
+
+  --border: oklch(0.9 calc(0.025 * var(--tema-c)) var(--tema-h));
+  --input: oklch(0.84 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --ring: oklch(0.62 calc(0.15 * var(--tema-c)) var(--tema-h));
+
+  --chart-1: oklch(0.62 calc(0.15 * var(--tema-c)) var(--tema-h));
+  --chart-2: oklch(0.42 calc(0.12 * var(--tema-c)) var(--tema-h));
+  --chart-3: oklch(0.76 calc(0.11 * var(--tema-c)) var(--tema-h));
+  --chart-4: oklch(0.52 calc(0.13 * var(--tema-c)) var(--tema-h));
+  --chart-5: oklch(0.88 calc(0.06 * var(--tema-c)) var(--tema-h));
+
+  --sidebar: oklch(0.32 calc(0.09 * var(--tema-c)) var(--tema-h));
+  --sidebar-foreground: oklch(0.93 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary: oklch(0.82 calc(0.11 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary-foreground: oklch(0.26 calc(0.06 * var(--tema-c)) var(--tema-h));
+  --sidebar-accent: oklch(0.41 calc(0.1 * var(--tema-c)) var(--tema-h));
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: oklch(0.38 calc(0.09 * var(--tema-c)) var(--tema-h));
+  --sidebar-ring: oklch(0.82 calc(0.11 * var(--tema-c)) var(--tema-h));
+}
+
+/* Koyu tema + seçili renk */
+:root[data-accent][data-theme="dark"] {
+  --background: oklch(0.19 calc(0.035 * var(--tema-c)) var(--tema-h));
+  --foreground: oklch(0.94 calc(0.015 * var(--tema-c)) var(--tema-h));
+  --card: oklch(0.235 calc(0.04 * var(--tema-c)) var(--tema-h));
+  --popover: oklch(0.255 calc(0.045 * var(--tema-c)) var(--tema-h));
+
+  --primary: oklch(0.64 calc(0.15 * var(--tema-c)) var(--tema-h));
+  --primary-foreground: #ffffff;
+
+  --secondary: oklch(0.28 calc(0.045 * var(--tema-c)) var(--tema-h));
+  --muted: oklch(0.265 calc(0.042 * var(--tema-c)) var(--tema-h));
+  --muted-foreground: oklch(0.77 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --subtle: oklch(0.68 calc(0.03 * var(--tema-c)) var(--tema-h));
+
+  --accent: oklch(0.31 calc(0.05 * var(--tema-c)) var(--tema-h));
+
+  --border: oklch(0.33 calc(0.05 * var(--tema-c)) var(--tema-h));
+  --input: oklch(0.39 calc(0.06 * var(--tema-c)) var(--tema-h));
+  --ring: oklch(0.7 calc(0.15 * var(--tema-c)) var(--tema-h));
+
+  --chart-1: oklch(0.66 calc(0.15 * var(--tema-c)) var(--tema-h));
+  --chart-2: oklch(0.83 calc(0.08 * var(--tema-c)) var(--tema-h));
+  --chart-3: oklch(0.5 calc(0.14 * var(--tema-c)) var(--tema-h));
+  --chart-4: oklch(0.75 calc(0.12 * var(--tema-c)) var(--tema-h));
+  --chart-5: oklch(0.91 calc(0.04 * var(--tema-c)) var(--tema-h));
+
+  --sidebar: oklch(0.16 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --sidebar-foreground: oklch(0.88 calc(0.03 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary: oklch(0.78 calc(0.12 * var(--tema-c)) var(--tema-h));
+  --sidebar-primary-foreground: oklch(0.22 calc(0.06 * var(--tema-c)) var(--tema-h));
+  --sidebar-accent: oklch(0.29 calc(0.05 * var(--tema-c)) var(--tema-h));
+  --sidebar-border: oklch(0.26 calc(0.05 * var(--tema-c)) var(--tema-h));
+  --sidebar-ring: oklch(0.78 calc(0.12 * var(--tema-c)) var(--tema-h));
+}
+
+/*
+ * Ekranlarda sabit yazılmış "teal" sınıfları (seçili çipler, rozetler…) seçili renge döner.
+ * Açıklık/doygunluk adımları Tailwind paletiyle aynı; açık ve koyu temada geçerli.
+ */
+:root[data-accent],
+:root[data-accent][data-theme="dark"] {
+  --color-teal-50: oklch(97% calc(0.014 * var(--tema-c)) var(--tema-h));
+  --color-teal-100: oklch(93.2% calc(0.032 * var(--tema-c)) var(--tema-h));
+  --color-teal-200: oklch(88.2% calc(0.059 * var(--tema-c)) var(--tema-h));
+  --color-teal-300: oklch(80.9% calc(0.105 * var(--tema-c)) var(--tema-h));
+  --color-teal-400: oklch(70.7% calc(0.15 * var(--tema-c)) var(--tema-h));
+  --color-teal-500: oklch(62.3% calc(0.17 * var(--tema-c)) var(--tema-h));
+  --color-teal-600: oklch(54.6% calc(0.18 * var(--tema-c)) var(--tema-h));
+  --color-teal-700: oklch(48.8% calc(0.17 * var(--tema-c)) var(--tema-h));
+  --color-teal-800: oklch(42.4% calc(0.14 * var(--tema-c)) var(--tema-h));
+  --color-teal-900: oklch(37.9% calc(0.11 * var(--tema-c)) var(--tema-h));
+  --color-teal-950: oklch(28.2% calc(0.07 * var(--tema-c)) var(--tema-h));
+}
+
+/* Bazı tarih/saat kutularında koyu ayar elle yazılı; takvim ikonu temaya uysun */
+input[type="date"],
+input[type="time"] {
+  color-scheme: light !important;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="time"] {
+  color-scheme: dark !important;
+}
+
+/* Tema değişirken her şey aynı anda dönsün, renkler tek tek kaymasın */
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+/* Günlük rapor metni (Tiptap) */
+.report-content p {
+  margin: 0 0 0.5rem;
+}
+
+.report-content p:last-child {
+  margin-bottom: 0;
+}
+
+.report-content ul {
+  list-style: disc;
+  padding-left: 1.4rem;
+  margin: 0 0 0.5rem;
+}
+
+.report-content ol {
+  list-style: decimal;
+  padding-left: 1.4rem;
+  margin: 0 0 0.5rem;
+}
+
+.report-content strong {
+  font-weight: 600;
+}
+
+/* Vurgu (rapor editörü) */
+.report-content mark {
+  background-color: #fde68a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+[data-theme="dark"] .report-content mark {
+  background-color: #7a5d12;
+}
+
+.report-content .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--subtle);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+/* Menüdeki "Yeni" etiketi: üzerinden geçen parıltı ve göz kırpan yıldız (nav-new.tsx) */
+@keyframes nav-new-shine {
+  0% { transform: translateX(-150%) skewX(-20deg); }
+  55%, 100% { transform: translateX(250%) skewX(-20deg); }
+}
+@keyframes nav-new-twinkle {
+  0%, 100% { opacity: 1; transform: scale(1) rotate(0deg); }
+  50% { opacity: 0.55; transform: scale(0.75) rotate(20deg); }
+}
+.nav-new-pill {
+  position: relative;
+  overflow: hidden;
+}
+.nav-new-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.85), transparent);
+  animation: nav-new-shine 2.6s ease-in-out infinite;
+}
+.nav-new-twinkle {
+  animation: nav-new-twinkle 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-new-pill::after { display: none; }
+  .nav-new-twinkle { animation: none; }
+}

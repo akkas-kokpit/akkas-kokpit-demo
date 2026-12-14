@@ -1,0 +1,91 @@
+# Test ortamı: develop dalı, ortak dev veritabanı
+services:
+  backend:
+    env_file:
+      - ./.env.pdks-dev
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: akkas-kokpit-dev-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: 8h
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      API_PUBLIC_URL: http://213.32.21.117:8093
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD}
+      REPORT_UPLOAD_DIR: /app/uploads/reports
+      CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
+      OFFER_FILE_DIR: /app/uploads/offers
+      GOTENBERG_URL: http://gotenberg:3000
+      PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
+      TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
+      # Kapso (WhatsApp tahsilat). Boşsa Cari Borçlar'da gönderim kapalı kalır.
+      KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
+      KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
+      KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
+      KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
+      KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
+      KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+      # Telefon bildirimi (Web Push): npx web-push generate-vapid-keys
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:bilgi@akkasgroup.com}"
+      # Günlük rapor hatırlatması (telefon bildirimi, varsayılan kapalı)
+      DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
+      DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
+      OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
+    ports:
+      - "127.0.0.1:8094:4001"
+    volumes:
+      - akkas_kokpit_dev_uploads:/app/uploads
+    networks:
+      - akkas_kokpit_dev_network
+      - akkas_kokpit_dev_db
+      - tesvik_kokpit_integration
+
+  # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı).
+  # Dışarıya port açılmaz; sadece backend ulaşır.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: akkas-kokpit-dev-gotenberg
+    restart: unless-stopped
+    command: ["gotenberg", "--api-timeout=180s"]
+    networks:
+      - akkas_kokpit_dev_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        BACKEND_INTERNAL_URL: http://backend:4001
+    container_name: akkas-kokpit-dev-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    ports:
+      - "0.0.0.0:8093:3000"
+    depends_on:
+      - backend
+    networks:
+      - akkas_kokpit_dev_network
+
+volumes:
+  akkas_kokpit_dev_uploads:
+
+networks:
+  akkas_kokpit_dev_network:
+    name: akkas-kokpit-dev-network
+  # Nazlı'nın kurduğu dev veritabanının ağı (~/akkas-kokpit)
+  akkas_kokpit_dev_db:
+    external: true
+    name: akkas-kokpit_default
+
+  tesvik_kokpit_integration:
+    external: true
+    name: tesvik-kokpit-dev-integration

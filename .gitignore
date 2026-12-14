@@ -1,0 +1,7 @@
+.next/
+# Cari Excel'leri ve raporlarý (kiþisel veri)
+backend/scripts/*.xlsx
+backend/scripts/*.csv
+backend/*.xlsx
+
+backend/scripts/zimmet-aktarim.json

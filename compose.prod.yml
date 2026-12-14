@@ -1,0 +1,123 @@
+services:
+  database:
+    image: postgres:16-alpine
+    container_name: akkas-kokpit-prod-database
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: akkas_kokpit_prod
+      POSTGRES_USER: kokpit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - akkas_kokpit_prod_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kokpit -d akkas_kokpit_prod"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - akkas_kokpit_prod_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: akkas-kokpit-prod-backend
+    restart: unless-stopped
+    environment:
+      TESVIK_INTEGRATION_API_KEY: ${TESVIK_INTEGRATION_API_KEY}
+      OSGB_INTEGRATION_API_KEY: ${OSGB_INTEGRATION_API_KEY}
+      NODE_ENV: production
+      PORT: 4001
+      DATABASE_URL: postgresql://kokpit:${POSTGRES_PASSWORD}@database:5432/akkas_kokpit_prod
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: 8h
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      API_PUBLIC_URL: https://koqpit.akkasgroup.com
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD}
+      REPORT_UPLOAD_DIR: /app/uploads/reports
+      CHECKUP_REPORT_DIR: /app/uploads/checkup-reports
+      OFFER_FILE_DIR: /app/uploads/offers
+      GOTENBERG_URL: http://gotenberg:3000
+      PERSONNEL_ENCRYPTION_KEY: ${PERSONNEL_ENCRYPTION_KEY}
+      PDKS_QR_CODE: "${PDKS_QR_CODE}"
+      PDKS_QR_OUT_CODE: "${PDKS_QR_OUT_CODE}"
+      PDKS_OFFICE_LATITUDE: "${PDKS_OFFICE_LATITUDE}"
+      PDKS_OFFICE_LONGITUDE: "${PDKS_OFFICE_LONGITUDE}"
+      PDKS_SECOND_OFFICE_LATITUDE: "${PDKS_SECOND_OFFICE_LATITUDE:-}"
+      PDKS_SECOND_OFFICE_LONGITUDE: "${PDKS_SECOND_OFFICE_LONGITUDE:-}"
+      PDKS_SECOND_OFFICE_RADIUS_METERS: "${PDKS_SECOND_OFFICE_RADIUS_METERS:-}"
+      PDKS_OFFICE_RADIUS_METERS: "${PDKS_OFFICE_RADIUS_METERS}"
+      # Kapso (WhatsApp tahsilat). Boşsa Cari Borçlar'da gönderim kapalı kalır.
+      KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
+      KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
+      KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
+      KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
+      KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
+      KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
+      # Telefon bildirimi (Web Push): npx web-push generate-vapid-keys
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:bilgi@akkasgroup.com}"
+      # Günlük rapor hatırlatması (telefon bildirimi, varsayılan kapalı)
+      DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
+      DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
+      # E-posta (izin bildirimleri vb.). SMTP_HOST boşsa e-posta gönderilmez.
+      # MAIL_TEST_TO canlıya bilerek eklenmez: eklenirse bütün e-postalar tek adrese gider.
+      MAIL_ENABLED: "${MAIL_ENABLED:-true}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      APP_PUBLIC_URL: https://kokpit.akkasgroup.com
+    ports:
+      - "127.0.0.1:8091:4001"
+    volumes:
+      - akkas_kokpit_prod_uploads:/app/uploads
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - akkas_kokpit_prod_network
+      - tesvik_kokpit_integration
+
+  # Word → PDF çevirme servisi (Checkup firma analiz raporu onayı).
+  # Dışarıya port açılmaz; sadece backend ulaşır.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: akkas-kokpit-prod-gotenberg
+    restart: unless-stopped
+    command: ["gotenberg", "--api-timeout=180s"]
+    networks:
+      - akkas_kokpit_prod_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        BACKEND_INTERNAL_URL: http://backend:4001
+    container_name: akkas-kokpit-prod-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:8090:3000"
+    depends_on:
+      - backend
+    networks:
+      - akkas_kokpit_prod_network
+
+volumes:
+  akkas_kokpit_prod_database:
+  akkas_kokpit_prod_uploads:
+
+networks:
+  tesvik_kokpit_integration:
+    external: true
+    name: tesvik-kokpit-prod-integration
+  akkas_kokpit_prod_network:
+    name: akkas-kokpit-prod-network
+    

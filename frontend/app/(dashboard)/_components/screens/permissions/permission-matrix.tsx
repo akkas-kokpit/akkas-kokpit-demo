@@ -1,0 +1,1441 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Search } from "lucide-react";
+
+import type { ToastInput } from "@/components/toaster";
+import { Button } from "@/components/ui/button";
+import {
+  fullName,
+  INBOX_ACCESS_LABELS,
+  INBOX_PERMISSION,
+  LEAVE_BLOCK_LABELS,
+  LEAVE_MODULE_PERMISSIONS,
+  effectiveRoleIds,
+  permissionsFromRoles,
+  sameSet,
+  updateRole,
+  updateUserAccess,
+  type Role,
+  type UserAccess,
+} from "@/lib/role-permissions";
+import { cn } from "@/lib/utils";
+
+import {
+  groupedPermissions,
+  pagesForPermission,
+  PERMISSION_CATALOG,
+  type CatalogGroup,
+} from "../../../_lib/permission-catalog";
+import {
+  BASE_PERMISSIONS,
+  type Permission,
+} from "../../../_lib/permissions";
+
+const GROUPS = groupedPermissions();
+
+type Mode = "roles" | "people";
+
+/** Kişi görünümünde bir hücrenin durumu */
+type PersonCell =
+  | "role" // rolünden geliyor
+  | "extra" // kişiye özel verilmiş
+  | "inbox" // izin yok ama ekip yöneticisi / rapor aldığı için sayfa açık
+  | "blocked" // işaretli ama çalışma şekli yüzünden kapalı (izin modülü)
+  | null;
+
+export function PermissionMatrix({
+  roles,
+  people,
+  myRoleIds,
+  onRolesChange,
+  onEditPerson,
+  showToast,
+  onDirtyChange,
+  currentUserId,
+  onPeopleChange,
+}: {
+  roles: Role[];
+  people: UserAccess[];
+  /** Ekranı kullanan kişinin rolleri: bunların izinlerini değiştiremez */
+  myRoleIds: number[];
+  onRolesChange: (roles: Role[]) => void;
+  /** Kişi sütun başlığına tıklanınca: Kullanıcı rolleri sekmesine gider */
+  onEditPerson: (personId: number) => void;
+  showToast: (toast: ToastInput) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Ekranı kullanan kişi: kendi yetkisini değiştiremez */
+  currentUserId: number;
+  /** Telefonda kişiye özel izin kaydedilince güncellenen kişiler */
+  onPeopleChange?: (updated: UserAccess[]) => void;
+}) {
+  const [mode, setMode] = useState<Mode>("roles");
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<number | "all">("all");
+  const [groupFilter, setGroupFilter] = useState<string>("all");
+  const [isSaving, setIsSaving] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  /** Farenin üstünde olduğu sütun: Excel gibi bütün sütun renklenir */
+  const [hoverCol, setHoverCol] = useState<string | null>(null);
+  // İzin sütunu: rollerden artan genişliği alır, rol eklendikçe daralır
+  // (en az NAME_WIDTH_MIN); elle sürüklenirse o genişlikte kalır.
+  const {
+    width: nameWidth,
+    startDrag: startNameDrag,
+    reset: resetNameWidth,
+    attachContainer,
+  } = useResizableWidth(
+    roles.length * ROLE_COLUMN_WIDTH + TOTAL_COLUMN_WIDTH,
+  );
+  /** Adına dokunulan kişi: satırı işaretli kalır (tekrar dokununca kalkar) */
+  const [pinnedId, setPinnedId] = useState<number | null>(null);
+  /** Telefon görünümü: tek seferde bir rol / bir kişi gösterilir */
+  const [mobileRoleId, setMobileRoleId] = useState<number | null>(null);
+  const [mobilePersonId, setMobilePersonId] = useState<number | null>(null);
+  /** Telefonda kişiye özel izin taslakları: kişi id → kişiye özel izinler */
+  const [extraDraft, setExtraDraft] = useState<Record<number, Permission[]>>({});
+
+  // Kişiler dışarıdan değişirse (ör. Kullanıcı rolleri sekmesinde kaydedildi) taslağı sıfırla
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setExtraDraft({});
+  }, [people]);
+
+  // Rollerin taslak izinleri: kaydedilene kadar burada tutulur
+  const [draft, setDraft] = useState<Record<number, Permission[]>>(() =>
+    initialDraft(roles),
+  );
+
+  // Roller dışarıdan değişirse (ör. başka sekmede kaydedildi) taslağı yenile
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(initialDraft(roles));
+  }, [roles]);
+
+  const iAmAdmin = roles.some((r) => r.isSystem && myRoleIds.includes(r.id));
+
+  const changedRoles = roles.filter(
+    (role) => !sameSet(draft[role.id] ?? role.permissions, role.permissions),
+  );
+  const rolesDirty = changedRoles.length > 0;
+
+  const adminRoleIds = roles.filter((r) => r.isSystem).map((r) => r.id);
+  function extrasOf(person: UserAccess): Permission[] {
+    return extraDraft[person.id] ?? person.extraPermissions;
+  }
+  /** Kullanıcı rolleri sekmesindeki kuralın aynısı */
+  function isPersonReadOnly(person: UserAccess): boolean {
+    return (
+      person.id === currentUserId ||
+      (!iAmAdmin && person.roleIds.some((id) => adminRoleIds.includes(id)))
+    );
+  }
+  function toggleExtra(person: UserAccess, permission: Permission) {
+    if (isPersonReadOnly(person)) return;
+    const list = extrasOf(person);
+    setExtraDraft((current) => ({
+      ...current,
+      [person.id]: list.includes(permission)
+        ? list.filter((p) => p !== permission)
+        : [...list, permission],
+    }));
+  }
+  const dirtyPeople = people.filter(
+    (person) => !sameSet(extrasOf(person), person.extraPermissions),
+  );
+  const peopleDirty = dirtyPeople.length > 0;
+  const isDirty = rolesDirty || peopleDirty;
+  /** Kaydet çubuğu açık görünümdeki değişikliğe göre */
+  const viewDirty = mode === "roles" ? rolesDirty : peopleDirty;
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  /** Bu rolün bu iznini değiştirebilir mi? Kurallar Roller sekmesiyle aynı. */
+  function canEdit(role: Role, permission: Permission): boolean {
+    if (isSaving) return false;
+    if (role.isSystem) return iAmAdmin && permission !== "permissions:manage";
+    if (myRoleIds.includes(role.id)) return false;
+    return !BASE_PERMISSIONS.includes(permission);
+  }
+
+  /** Hücrede işaret var mı (herkese açık izinler Admin dışındaki her rolde işaretli) */
+  function isOn(role: Role, permission: Permission): boolean {
+    if (!role.isSystem && BASE_PERMISSIONS.includes(permission)) return true;
+    return (draft[role.id] ?? role.permissions).includes(permission);
+  }
+
+  function setCell(roleId: number, permission: Permission, on: boolean) {
+    setDraft((current) => {
+      const list = current[roleId] ?? [];
+      const has = list.includes(permission);
+      if (on === has) return current;
+      return {
+        ...current,
+        [roleId]: on ? [...list, permission] : list.filter((p) => p !== permission),
+      };
+    });
+  }
+
+  /** Satır başlığına tıklama: izni düzenlenebilen bütün rollerde aç / kapat */
+  function toggleRow(permission: Permission) {
+    const editable = roles.filter((role) => canEdit(role, permission));
+    if (editable.length === 0) return;
+    const turnOn = editable.some((role) => !isOn(role, permission));
+    for (const role of editable) setCell(role.id, permission, turnOn);
+  }
+
+  async function savePeople() {
+    setIsSaving(true);
+    const saved: UserAccess[] = [];
+    try {
+      for (const person of dirtyPeople) {
+        saved.push(
+          await updateUserAccess(person.id, {
+            roleIds: person.roleIds,
+            extraPermissions: extrasOf(person),
+          }),
+        );
+      }
+      showToast({
+        kind: "success",
+        title:
+          saved.length === 1
+            ? `${fullName(saved[0])} kaydedildi.`
+            : `${saved.length} kişi kaydedildi.`,
+        description: "Sayfayı yenilediğinde yeni menüsünü görür.",
+      });
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Bazı kişiler kaydedilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      // Kaydedilenler listeye yazılır (taslak sıfırlanır); hata olursa kalanlar yeniden seçilebilir
+      if (saved.length > 0) onPeopleChange?.(saved);
+      setIsSaving(false);
+    }
+  }
+
+  async function save() {
+    setIsSaving(true);
+    const saved: Role[] = [];
+    try {
+      for (const role of changedRoles) {
+        saved.push(await updateRole(role.id, { permissions: draft[role.id] }));
+      }
+      onRolesChange(
+        roles.map((role) => saved.find((s) => s.id === role.id) ?? role),
+      );
+      showToast({
+        kind: "success",
+        title:
+          saved.length === 1
+            ? `"${saved[0].name}" rolü kaydedildi.`
+            : `${saved.length} rol kaydedildi.`,
+        description: "Bu rollerdeki kişiler sayfayı yenileyince yeni menülerini görür.",
+      });
+    } catch (err) {
+      // Kaydedilenleri yine de listeye yaz; kalanlar taslakta kalır
+      if (saved.length > 0) {
+        onRolesChange(
+          roles.map((role) => saved.find((s) => s.id === role.id) ?? role),
+        );
+      }
+      showToast({
+        kind: "error",
+        title: "Bazı roller kaydedilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  // Rollerde arama izinlerde, kişilerde kişi adında yapılır; grup filtresi ikisinde de
+  const groups = useMemo(
+    () =>
+      filterGroups(mode === "roles" ? query : "").filter(
+        (g) => groupFilter === "all" || g.title === groupFilter,
+      ),
+    [query, mode, groupFilter],
+  );
+  const rowCount = groups.reduce((sum, g) => sum + g.permissions.length, 0);
+
+  const visiblePeople = useMemo(
+    () =>
+      people
+        .filter((p) => p.isActive)
+        .filter((p) => roleFilter === "all" || effectiveRoleIds(p).includes(roleFilter))
+        .filter((p) => mode === "roles" || !query.trim() || normalize(fullName(p)).includes(normalize(query)))
+        .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr")),
+    [people, roleFilter, mode, query],
+  );
+
+  // Kişilerin etkin izinleri (rollerden + kişiye özel), kaydedilmiş rollere göre
+  const personCells = useMemo(() => {
+    const map = new Map<number, (permission: Permission) => PersonCell>();
+    for (const person of people) {
+      map.set(person.id, cellResolver(person, roles));
+    }
+    return map;
+  }, [people, roles]);
+
+  const mobileRole = roles.find((r) => r.id === mobileRoleId) ?? roles[0];
+  const mobilePerson =
+    visiblePeople.find((p) => p.id === mobilePersonId) ?? visiblePeople[0];
+  const mobileReadOnly = mobilePerson ? isPersonReadOnly(mobilePerson) : true;
+
+  async function exportExcel() {
+    setIsExporting(true);
+    try {
+      await downloadMatrixExcel(roles, people, personCells);
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Excel hazırlanamadı.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
+  return (
+    <section
+      aria-label="Yetki matrisi"
+      className="min-w-0 overflow-clip rounded-xl border border-border bg-card md:flex md:min-h-0 md:flex-1 md:flex-col"
+    >
+      {/* Araç çubuğu */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5 sm:px-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Sütunlar"
+            className="flex rounded-lg border border-border bg-secondary/40 p-0.5"
+          >
+            {(
+              [
+                ["roles", "Roller × İzinler"],
+                ["people", "Kişiler × İzinler"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => {
+                  setMode(value);
+                  setQuery("");
+                }}
+                className={cn(
+                  "h-8 whitespace-nowrap rounded-md px-3 text-[13px] transition-colors",
+                  mode === value
+                    ? "bg-card font-medium shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Telefonda Kişiler görünümünde gizli: kişi zaten aşağıdaki "Kişi" listesinden seçiliyor */}
+          <label
+            className={cn(
+              "h-8 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 sm:flex sm:w-52 sm:flex-none",
+              mode === "people" ? "hidden" : "flex",
+            )}
+          >
+            <Search className="size-4 shrink-0 text-subtle" aria-hidden />
+            <span className="sr-only">{mode === "roles" ? "İzin ara" : "Kişi ara"}</span>
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={mode === "roles" ? "İzin ya da sayfa ara" : "Kişi ara"}
+              className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none"
+            />
+          </label>
+
+          <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
+            <span className="text-xs text-muted-foreground">Grup</span>
+            <select
+              value={groupFilter}
+              onChange={(event) => setGroupFilter(event.target.value)}
+              className="h-full max-w-[180px] bg-transparent text-sm outline-none"
+            >
+              <option value="all">Hepsi</option>
+              {GROUPS.map((group) => (
+                <option key={group.title} value={group.title}>
+                  {group.title}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {mode === "people" && (
+            <>
+              <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-popover px-2.5 text-sm">
+                <span className="text-xs text-muted-foreground">Rol</span>
+                <select
+                  value={roleFilter}
+                  onChange={(event) =>
+                    setRoleFilter(
+                      event.target.value === "all" ? "all" : Number(event.target.value),
+                    )
+                  }
+                  className="h-full bg-transparent text-sm outline-none"
+                >
+                  <option value="all">Hepsi</option>
+                  {roles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+
+        {mode === "roles" && (
+          <span
+            title={
+              "Kutuya tıkla: izni aç / kapat. İzin adına tıkla: o izni bütün rollerde aç / kapat.\n" +
+              "Değiştiremediğin hücreler soluk görünür (Admin, kendi rolün, herkese açık izinler)."
+            }
+            className="ml-auto hidden cursor-help items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+          >
+            <Info className="size-3.5" aria-hidden />
+            Nasıl kullanılır?
+          </span>
+        )}
+        <Button
+          variant="outline"
+          className="h-8 gap-2"
+          disabled={isExporting}
+          onClick={() => void exportExcel()}
+        >
+          {isExporting ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            <FileSpreadsheet className="size-4 text-[#1D6F42] dark:text-emerald-400" aria-hidden />
+          )}
+          Excel&apos;e aktar
+        </Button>
+      </div>
+
+      {/* Açıklama */}
+      {/* Telefonda gizli: listede her satırın altında zaten "Rolünden geliyor", "Kişiye özel" gibi yazıyor */}
+      {/* Rollerde açıklama satırı yok (yer kaplamasın): araç çubuğundaki ⓘ simgesinin üzerinde yazar */}
+      <div
+        className={cn(
+          "hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-secondary/30 px-3 py-0.5 text-[11px] text-muted-foreground",
+          mode === "people" && "sm:flex",
+        )}
+      >
+        {mode === "roles" ? null : (
+          <>
+            <Legend cell="role" text="Rolünden geliyor" />
+            <Legend cell="extra" text="Kişiye özel" />
+            <Legend cell="inbox" text="Ekip yöneticisi / rapor aldığı için açık" />
+            <Legend cell="blocked" text="Verilmiş ama çalışma şekli yüzünden kapalı" />
+            <span>Kişinin adına dokun: satırı işaretli kalır. Kalem: rollerini değiştir.</span>
+          </>
+        )}
+      </div>
+
+      {/* Telefon: tablo yerine liste. Üstten rol (ya da kişi) seçilir, altında izinler. */}
+      <div className="sm:hidden">
+        {rowCount === 0 || (mode === "people" && !mobilePerson) ? (
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+            {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
+          </p>
+        ) : mode === "roles" ? (
+          mobileRole && (
+            <>
+              <div
+                role="tablist"
+                aria-label="Rol seç"
+                className="flex gap-1.5 overflow-x-auto border-b border-border px-3 py-2"
+              >
+                {roles.map((role) => {
+                  const selected = role.id === mobileRole.id;
+                  const changed = changedRoles.some((r) => r.id === role.id);
+                  return (
+                    <button
+                      key={role.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setMobileRoleId(role.id)}
+                      className={cn(
+                        "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] whitespace-nowrap transition-colors",
+                        selected
+                          ? "border-chart-4 bg-chart-4 font-medium text-white"
+                          : "border-border bg-card text-foreground",
+                      )}
+                    >
+                      {role.name}
+                      <span className={cn("text-[11px] tabular-nums", selected ? "text-white/80" : "text-subtle")}>
+                        {role.userCount}
+                      </span>
+                      {(role.isSystem || myRoleIds.includes(role.id)) && (
+                        <Lock className="size-3 shrink-0" aria-label="Değiştirilemez" />
+                      )}
+                      {changed && <span className="size-1.5 rounded-full bg-warning" title="Kaydedilmedi" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {groups.map((group) => (
+                <section key={group.title}>
+                  <h3 className="sticky top-14 z-10 border-b border-border bg-muted px-3 py-1.5 text-[11px] font-bold tracking-wide text-chart-4 uppercase">
+                    {group.title}
+                  </h3>
+                  <ul>
+                    {group.permissions.map((permission) => {
+                      const info = PERMISSION_CATALOG[permission];
+                      const pages = pagesForPermission(permission);
+                      const on = isOn(mobileRole, permission);
+                      const editable = canEdit(mobileRole, permission);
+                      const changed =
+                        on !==
+                        ((!mobileRole.isSystem && BASE_PERMISSIONS.includes(permission)) ||
+                          mobileRole.permissions.includes(permission));
+                      return (
+                        <li key={permission}>
+                          <label
+                            className={cn(
+                              "flex min-h-12 items-center gap-3 border-b border-border px-3 py-2",
+                              changed && "bg-warning-muted",
+                              editable ? "cursor-pointer" : "cursor-default",
+                            )}
+                          >
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="text-[13px] leading-snug font-medium">{info.label}</span>
+                              <span className="truncate text-[11px] text-subtle">
+                                {pages.length > 0 ? pages.join(", ") : "Sayfa içi işlem"}
+                              </span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={!editable}
+                              onChange={() => setCell(mobileRole.id, permission, !on)}
+                              aria-label={`${mobileRole.name}: ${info.label}`}
+                              className="size-5 shrink-0 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
+                            />
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </>
+          )
+        ) : (
+          mobilePerson && (
+            <>
+              {/* Kişi seçimi: aşağı kaydırırken üstte sabit kalır */}
+              <div className="sticky top-14 z-20 flex h-[76px] flex-col justify-center gap-1 border-b border-border bg-card px-3">
+                <div className="flex items-center gap-2">
+                  <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-popover px-2.5">
+                    <span className="text-xs text-muted-foreground">Kişi</span>
+                    <select
+                      value={mobilePerson.id}
+                      onChange={(event) => setMobilePersonId(Number(event.target.value))}
+                      className="h-full min-w-0 flex-1 bg-transparent text-sm font-medium outline-none"
+                    >
+                      {visiblePeople.map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {fullName(person)}
+                          {person.isActive ? "" : " (pasif)"}
+                          {dirtyPeople.some((d) => d.id === person.id) ? " •" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    variant="outline"
+                    className="h-10 gap-1.5"
+                    onClick={() => onEditPerson(mobilePerson.id)}
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                    Roller
+                  </Button>
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {!mobilePerson.isActive
+                    ? "Pasif"
+                    : `Rolleri: ${roleNames(mobilePerson, roles) || "yok"}`}
+                  {mobileReadOnly &&
+                    (mobilePerson.id === currentUserId
+                      ? " · Kendi yetkini değiştiremezsin"
+                      : " · Admin'in yetkisini yalnızca Admin değiştirir")}
+                </p>
+              </div>
+
+              {groups.map((group) => {
+                const extras = extrasOf(mobilePerson);
+                const resolve = cellResolver({ ...mobilePerson, extraPermissions: extras }, roles);
+                return (
+                  <section key={group.title}>
+                    <h3 className="sticky top-[132px] z-10 border-b border-border bg-muted px-3 py-1.5 text-[11px] font-bold tracking-wide text-chart-4 uppercase">
+                      {group.title}
+                    </h3>
+                    <ul>
+                      {group.permissions.map((permission) => {
+                        const cell = resolve(permission);
+                        const info = PERMISSION_CATALOG[permission];
+                        const isExtra = extras.includes(permission);
+                        // Rolden gelen izin buradan kaldırılamaz (rolü değiştirmek gerekir)
+                        const fromRole = cell === "role" || (cell === "blocked" && !isExtra);
+                        const changed = isExtra !== mobilePerson.extraPermissions.includes(permission);
+                        const toggle = !fromRole && !mobileReadOnly && !isSaving;
+                        return (
+                          <li key={permission}>
+                            <label
+                              className={cn(
+                                "flex min-h-12 items-center gap-3 border-b border-border px-3 py-2",
+                                (cell === "extra" || changed) && "bg-warning-muted",
+                                toggle ? "cursor-pointer" : "cursor-default",
+                              )}
+                            >
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="text-[13px] leading-snug font-medium">{info.label}</span>
+                                <span className="text-[11px] text-subtle">
+                                  {cell === "role"
+                                    ? BASE_PERMISSIONS.includes(permission)
+                                      ? "Herkese açık"
+                                      : "Rolünden geliyor"
+                                    : cell === "extra"
+                                      ? "Kişiye özel"
+                                      : cell === "inbox"
+                                        ? "Ekip yöneticisi / rapor aldığı için açık"
+                                        : cell === "blocked"
+                                          ? "Çalışma şekli yüzünden kapalı"
+                                          : "Yok"}
+                                </span>
+                              </span>
+                              {fromRole ? (
+                                <span className="flex size-6 shrink-0 items-center justify-center">
+                                  <CellMark
+                                    cell={cell}
+                                    label={`${fullName(mobilePerson)}: ${info.label}`}
+                                    person={mobilePerson}
+                                  />
+                                </span>
+                              ) : (
+                                <input
+                                  type="checkbox"
+                                  checked={isExtra}
+                                  disabled={!toggle}
+                                  onChange={() => toggleExtra(mobilePerson, permission)}
+                                  aria-label={`${fullName(mobilePerson)}: ${info.label} (kişiye özel)`}
+                                  className="size-5 shrink-0 cursor-pointer accent-amber-600 disabled:cursor-default disabled:opacity-50"
+                                />
+                              )}
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
+            </>
+          )
+        )}
+      </div>
+
+      {/* Tablo (tablet ve bilgisayar): kendi içinde kayar, başlıklar ve ilk sütun sabit kalır */}
+      {/* relative: hücrelerdeki ekran okuyucu yazıları (sr-only, absolute) tablonun dışına taşıp sayfayı uzatmasın */}
+      <div
+        ref={attachContainer}
+        className="relative hidden max-h-[calc(100vh-300px)] min-h-[320px] overflow-auto overscroll-contain sm:block md:max-h-none md:min-h-[200px] md:flex-1"
+      >
+        {rowCount === 0 || (mode === "people" && visiblePeople.length === 0) ? (
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+            {rowCount === 0 ? "Bu filtreye uyan izin yok." : "Bu filtreye uyan kişi yok."}
+          </p>
+        ) : mode === "roles" ? (
+          // Tablo ekranı doldurmak için boşluğu izin sütununa vermesin (w-max, min-w-full yok)
+          <table className="w-max border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th
+                  scope="col"
+                  style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
+                  className="sticky top-0 left-0 z-30 border-r border-b border-border bg-secondary px-3 py-1 text-left align-bottom text-xs font-semibold text-muted-foreground"
+                >
+                  İzin / sayfa
+                  {/* Kenarı sürükleyerek genişlik ayarlanır; çift tıklayınca ilk hâline döner */}
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="İzin sütununun genişliği"
+                    title="Sürükleyerek genişlet / daralt (çift tık: ekrana göre otomatik)"
+                    onPointerDown={startNameDrag}
+                    onDoubleClick={resetNameWidth}
+                    className="absolute top-0 -right-1 z-10 h-full w-2 cursor-col-resize touch-none hover:bg-chart-4/30 active:bg-chart-4/50"
+                  />
+                </th>
+                {roles.map((role) => {
+                  const changed = changedRoles.some((r) => r.id === role.id);
+                  return (
+                    <th
+                      key={role.id}
+                      scope="col"
+                      className={cn(
+                        "sticky top-0 z-20 w-[80px] max-w-[80px] min-w-[80px] border-r border-b border-border px-1 py-0.5 align-bottom",
+                        hoverCol === `r${role.id}` ? "bg-accent" : "bg-secondary",
+                      )}
+                    >
+                      <span className="flex flex-col items-center gap-0.5 text-center">
+                        <span className="flex items-center justify-center gap-1 text-[11px] leading-tight font-semibold">
+                          {role.name}
+                          {(role.isSystem || myRoleIds.includes(role.id)) && (
+                            <Lock
+                              className="size-3 shrink-0 text-subtle"
+                              aria-label={role.isSystem ? "Sabit rol" : "Senin rolün"}
+                            />
+                          )}
+                        </span>
+                        <span className="text-[10px] font-normal text-subtle tabular-nums">
+                          {role.userCount} kişi
+                          {(role.teamCount ?? 0) > 0 && ` · ${role.teamCount} ekip`}
+                          {changed && (
+                            <span className="ml-1 inline-block size-1.5 rounded-full bg-warning align-middle" />
+                          )}
+                        </span>
+                      </span>
+                    </th>
+                  );
+                })}
+                <th
+                  scope="col"
+                  className="sticky top-0 z-20 w-[52px] max-w-[52px] min-w-[52px] border-b border-border bg-secondary px-2 py-1 align-bottom text-xs font-semibold text-muted-foreground"
+                >
+                  Toplam
+                </th>
+              </tr>
+            </thead>
+
+            {groups.map((group) => (
+              <tbody key={group.title} onMouseLeave={() => setHoverCol(null)}>
+                <tr>
+                  <th
+                    scope="colgroup"
+                    className="sticky left-0 z-10 border-r border-b border-border bg-muted px-2.5 py-0 text-left text-[10px] leading-5 font-bold tracking-wide text-chart-4 uppercase"
+                  >
+                    {group.title}
+                  </th>
+                  <td colSpan={roles.length + 1} className="border-b border-border bg-muted" />
+                </tr>
+
+                {group.permissions.map((permission) => {
+                  const info = PERMISSION_CATALOG[permission];
+                  const pages = pagesForPermission(permission);
+                  const sub = pages.length > 0 ? pages.join(", ") : "Sayfa içi işlem";
+                  const editableCount = roles.filter((r) => canEdit(r, permission)).length;
+                  const count = roles.filter((r) => isOn(r, permission)).length;
+                  return (
+                    <tr key={permission} className="group">
+                      <th
+                        scope="row"
+                        style={{ width: nameWidth, minWidth: nameWidth, maxWidth: nameWidth }}
+                        className="sticky left-0 z-10 border-r border-b border-border bg-card p-0 text-left font-normal group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleRow(permission)}
+                          disabled={editableCount === 0}
+                          title={
+                            editableCount === 0
+                              ? info.note
+                              : `Bu izni bütün rollerde aç / kapat${info.note ? `\n\n${info.note}` : ""}`
+                          }
+                          className="flex h-[26px] w-full min-w-0 items-baseline gap-1.5 px-2.5 text-left enabled:cursor-pointer"
+                        >
+                          <span className="min-w-0 truncate text-xs font-medium" title={info.label}>
+                            {info.label}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-subtle">{sub}</span>
+                        </button>
+                      </th>
+                      {roles.map((role) => {
+                        const on = isOn(role, permission);
+                        const editable = canEdit(role, permission);
+                        const changed =
+                          on !==
+                          ((!role.isSystem && BASE_PERMISSIONS.includes(permission)) ||
+                            role.permissions.includes(permission));
+                        return (
+                          <td
+                            key={role.id}
+                            onMouseEnter={() => setHoverCol(`r${role.id}`)}
+                            className={cn(
+                              "border-r border-b border-border p-0 text-center",
+                              changed
+                                ? "bg-warning-muted"
+                                : hoverCol === `r${role.id}`
+                                  ? "bg-[#eaf6f8] dark:bg-muted group-hover:bg-accent"
+                                  : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
+                            )}
+                          >
+                            <label
+                              className={cn(
+                                "relative mx-auto flex h-[26px] w-full items-center justify-center",
+                                editable ? "cursor-pointer" : "cursor-default",
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={on}
+                                disabled={!editable}
+                                onChange={() => setCell(role.id, permission, !on)}
+                                aria-label={`${role.name}: ${info.label}`}
+                                className="size-3.5 cursor-pointer accent-chart-4 disabled:cursor-default disabled:opacity-50"
+                              />
+                              {changed && (
+                                <span
+                                  title="Kaydedilmedi"
+                                  className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning"
+                                />
+                              )}
+                            </label>
+                          </td>
+                        );
+                      })}
+                      <td className="border-b border-border bg-card px-1 text-center text-[11px] font-semibold text-muted-foreground tabular-nums group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent">
+                        {count} / {roles.length}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            ))}
+          </table>
+        ) : (
+          /* Kişiler: satırlar kişiler, sütunlar izinler (dik başlık, dar sütun) */
+          <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th
+                  scope="col"
+                  rowSpan={2}
+                  className="sticky top-0 left-0 z-30 w-[240px] min-w-[240px] border-r border-b border-border bg-secondary px-2.5 py-1 text-left align-bottom text-xs font-semibold text-muted-foreground"
+                >
+                  Kişi · {visiblePeople.length}
+                </th>
+                {groups.map((group) => (
+                  <th
+                    key={group.title}
+                    scope="colgroup"
+                    colSpan={group.permissions.length}
+                    className="sticky top-0 z-20 h-5 border-r-2 border-b border-border bg-muted px-1.5 text-left text-[10px] font-bold tracking-wide whitespace-nowrap text-chart-4 uppercase"
+                  >
+                    <span className="block max-w-full truncate" title={group.title}>
+                      {group.title}
+                    </span>
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {groups.map((group) =>
+                  group.permissions.map((permission, index) => {
+                    const info = PERMISSION_CATALOG[permission];
+                    const last = index === group.permissions.length - 1;
+                    return (
+                      <th
+                        key={permission}
+                        scope="col"
+                        title={`${info.label}${info.note ? `\n\n${info.note}` : ""}`}
+                        className={cn(
+                          "sticky top-5 z-20 h-[118px] w-7 min-w-7 border-b border-border p-0 align-bottom",
+                          last ? "border-r-2" : "border-r",
+                          hoverCol === permission
+                            ? "bg-accent font-semibold"
+                            : "bg-secondary font-medium",
+                        )}
+                      >
+                        <span className="mx-auto block max-h-[114px] overflow-hidden py-1 text-left text-[11px] leading-tight text-ellipsis whitespace-nowrap [writing-mode:vertical-rl] rotate-180">
+                          {info.label}
+                        </span>
+                      </th>
+                    );
+                  }),
+                )}
+              </tr>
+            </thead>
+            <tbody onMouseLeave={() => setHoverCol(null)}>
+              {visiblePeople.map((person) => {
+                const resolve = personCells.get(person.id);
+                const pinned = pinnedId === person.id;
+                return (
+                  <tr key={person.id} className="group">
+                    <th
+                      scope="row"
+                      className={cn(
+                        "sticky left-0 z-10 w-[240px] max-w-[240px] min-w-[240px] border-r border-b border-border p-0 text-left font-normal",
+                        pinned
+                          ? "bg-accent shadow-[inset_4px_0_0_var(--chart-4)]"
+                          : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
+                      )}
+                    >
+                      <span className="flex items-center">
+                      <button
+                        type="button"
+                        aria-pressed={pinned}
+                        onClick={() => setPinnedId(pinned ? null : person.id)}
+                        title={pinned ? "İşareti kaldır" : "Bu satırı işaretle"}
+                        className="flex h-6 min-w-0 flex-1 items-baseline gap-1.5 pr-1 pl-2.5 text-left"
+                      >
+                        <span
+                          className={cn(
+                            "shrink-0 truncate text-xs font-medium",
+                            !person.isActive && "text-muted-foreground",
+                          )}
+                        >
+                          {fullName(person)}
+                        </span>
+                        <span className="min-w-0 truncate text-[10px] text-subtle">
+                          {person.isActive ? roleNames(person, roles) : "Pasif"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditPerson(person.id)}
+                        aria-label={`${fullName(person)}: rollerini değiştir`}
+                        title="Rollerini ve kişiye özel izinlerini değiştir"
+                        className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
+                      </button>
+                      </span>
+                    </th>
+                    {groups.map((group) =>
+                      group.permissions.map((permission, index) => {
+                        const cell = resolve?.(permission) ?? null;
+                        const last = index === group.permissions.length - 1;
+                        return (
+                          <td
+                            key={permission}
+                            onMouseEnter={() => setHoverCol(permission)}
+                            className={cn(
+                              "border-b border-border p-0 text-center",
+                              last ? "border-r-2" : "border-r",
+                              cell === "extra"
+                                ? "bg-warning-muted"
+                                : pinned
+                                  ? "bg-accent"
+                                  : hoverCol === permission
+                                    ? "bg-[#eaf6f8] dark:bg-muted group-hover:bg-accent"
+                                    : "bg-card group-hover:bg-[#eaf6f8] dark:group-hover:bg-accent",
+                            )}
+                          >
+                            <span className="mx-auto flex size-6 items-center justify-center">
+                              <CellMark
+                                cell={cell}
+                                label={`${fullName(person)}: ${PERMISSION_CATALOG[permission].label}`}
+                                person={person}
+                              />
+                            </span>
+                          </td>
+                        );
+                      }),
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {/* Alt: kaydet */}
+      <div
+        className={cn(
+          // Telefonda ekranın altına yapışır; tablet ve bilgisayarda tablonun altında sabit durur
+          // (orada tablo kendi içinde kaydığı için yapışırsa tablonun üstüne biniyordu)
+          "sticky bottom-0 z-20 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-3 py-3 sm:static sm:z-auto sm:flex sm:px-3 sm:py-1.5",
+          // Telefonda yalnızca kaydedilecek bir şey varsa görünür
+          viewDirty ? "flex" : "hidden",
+        )}
+      >
+        <p
+          aria-live="polite"
+          className={cn(
+            "text-sm sm:text-xs",
+            viewDirty ? "font-medium text-warning" : "hidden text-muted-foreground sm:block",
+          )}
+        >
+          {mode === "people"
+            ? peopleDirty
+              ? `${dirtyPeople.length} kişide kaydedilmemiş değişiklik var: ${dirtyPeople.map(fullName).join(", ")}`
+              : `${visiblePeople.length} kişi. Bu görünüm salt okunur; kaydedilmiş rollere göre gösterir.`
+            : rolesDirty
+              ? `${changedRoles.length} rolde kaydedilmemiş değişiklik var: ${changedRoles.map((r) => r.name).join(", ")}`
+              : "Değişiklik yok."}
+        </p>
+        {(mode === "roles" || peopleDirty) && (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              className="h-9"
+              disabled={!viewDirty || isSaving}
+              onClick={() =>
+                mode === "roles" ? setDraft(initialDraft(roles)) : setExtraDraft({})
+              }
+            >
+              Geri al
+            </Button>
+            <Button
+              className="h-9 gap-2"
+              disabled={!viewDirty || isSaving}
+              onClick={() => void (mode === "roles" ? save() : savePeople())}
+            >
+              {isSaving && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              Değişiklikleri kaydet
+            </Button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Hücre işaretleri ---------- */
+
+function CellMark({
+  cell,
+  label,
+  person,
+}: {
+  cell: PersonCell;
+  label: string;
+  person?: UserAccess;
+}) {
+  if (cell === "role") {
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: var (rolünden)`}
+        title="Rolünden geliyor"
+        className="flex size-[18px] items-center justify-center rounded bg-chart-4 text-white"
+      >
+        <Check className="size-3" strokeWidth={3} aria-hidden />
+      </span>
+    );
+  }
+  if (cell === "extra") {
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: var (kişiye özel)`}
+        title="Kişiye özel verilmiş"
+        className="flex size-[18px] items-center justify-center rounded border-[1.5px] border-warning bg-warning-muted text-[11px] font-bold text-warning"
+      >
+        K
+      </span>
+    );
+  }
+  if (cell === "inbox") {
+    const note = person?.inboxAccess ? INBOX_ACCESS_LABELS[person.inboxAccess].label : "";
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: açık (${note || "ekip"})`}
+        title={note}
+        className="flex size-[18px] items-center justify-center rounded border-[1.5px] border-dashed border-chart-4 text-[11px] font-bold text-chart-4"
+      >
+        E
+      </span>
+    );
+  }
+  if (cell === "blocked") {
+    const note = person?.leaveBlock ? LEAVE_BLOCK_LABELS[person.leaveBlock].label : "";
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: kapalı (${note})`}
+        title={note}
+        className="flex size-[18px] items-center justify-center rounded bg-muted text-[13px] font-bold text-muted-foreground line-through"
+      >
+        –
+      </span>
+    );
+  }
+  return <span className="sr-only">{label}: yok</span>;
+}
+
+function Legend({ cell, text }: { cell: Exclude<PersonCell, null>; text: string }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span aria-hidden className="scale-90">
+        <CellMark cell={cell} label="" />
+      </span>
+      {text}
+    </span>
+  );
+}
+
+/* ---------- Yardımcılar ---------- */
+
+function initialDraft(roles: Role[]): Record<number, Permission[]> {
+  return Object.fromEntries(roles.map((role) => [role.id, [...role.permissions]]));
+}
+
+function normalize(text: string): string {
+  return text.toLocaleLowerCase("tr-TR").trim();
+}
+
+function filterGroups(query: string): CatalogGroup[] {
+  const q = normalize(query);
+  if (!q) return GROUPS;
+  return GROUPS.map((group) => ({
+    ...group,
+    permissions: group.permissions.filter((permission) => {
+      const info = PERMISSION_CATALOG[permission];
+      const haystack = [
+        permission,
+        info.label,
+        info.note ?? "",
+        group.title,
+        ...pagesForPermission(permission),
+      ]
+        .map(normalize)
+        .join(" ");
+      return haystack.includes(q);
+    }),
+  })).filter((group) => group.permissions.length > 0);
+}
+
+/** Kişinin rolleri; ekipten gelenlerin yanında "(ekip)" yazar */
+function roleNames(person: UserAccess, roles: Role[]): string {
+  const all = effectiveRoleIds(person);
+  const names = roles
+    .filter((r) => all.includes(r.id))
+    .map((r) => (person.roleIds.includes(r.id) ? r.name : `${r.name} (ekip)`));
+  return names.length > 0 ? names.join(", ") : "Rolü yok";
+}
+
+/** Bir kişinin her izin için hücre durumunu veren fonksiyon */
+function cellResolver(
+  person: UserAccess,
+  roles: Role[],
+): (permission: Permission) => PersonCell {
+  // Ekiplerinden gelen roller de "rolünden geliyor" sayılır
+  const fromRoles = permissionsFromRoles(effectiveRoleIds(person), roles);
+  const extra = new Set(person.extraPermissions);
+  const leaveBlock = person.leaveBlock ?? null;
+
+  return (permission) => {
+    const granted = fromRoles.has(permission) || extra.has(permission);
+    if (granted && leaveBlock && LEAVE_MODULE_PERMISSIONS.includes(permission)) {
+      return "blocked";
+    }
+    if (fromRoles.has(permission)) return "role";
+    if (extra.has(permission)) return "extra";
+    if (permission === INBOX_PERMISSION && person.inboxAccess) return "inbox";
+    return null;
+  };
+}
+
+/* ---------- Excel ---------- */
+
+async function downloadMatrixExcel(
+  roles: Role[],
+  people: UserAccess[],
+  personCells: Map<number, (permission: Permission) => PersonCell>,
+): Promise<void> {
+  // Kütüphane büyük; yalnızca Excel'e aktar'a basılınca yüklenir
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+
+  const thin = { style: "thin" as const, color: { argb: "FFBFBFBF" } };
+  const thick = { style: "medium" as const, color: { argb: "FF808080" } };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  const fill = (argb: string) => ({
+    type: "pattern" as const,
+    pattern: "solid" as const,
+    fgColor: { argb },
+  });
+  const HEADER = "FF00B0F0";
+  const GROUP = "FFDDEBF7";
+  const EXTRA = "FFFFF2CC";
+  const font = { name: "Calibri", size: 11 };
+  const page = {
+    paperSize: 9,
+    orientation: "landscape" as const,
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+  };
+
+  /* --- Roller: ekrandaki gibi satırlar izinler, sütunlar roller --- */
+  {
+    const sheet = workbook.addWorksheet("Roller", {
+      views: [{ state: "frozen", xSplit: 2, ySplit: 1 }],
+      pageSetup: page,
+    });
+    sheet.columns = [
+      { width: 40 },
+      { width: 30 },
+      ...roles.map(() => ({ width: 14 })),
+      { width: 9 },
+    ];
+
+    const header = sheet.addRow(["İzin", "Sayfa", ...roles.map((r) => r.name), "Toplam"]);
+    header.height = 36;
+    header.eachCell((cell, col) => {
+      cell.fill = fill(HEADER);
+      cell.font = { ...font, bold: true };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: col > 2 ? "center" : "left",
+        wrapText: true,
+      };
+      cell.border = border;
+    });
+
+    for (const group of GROUPS) {
+      const groupRow = sheet.addRow([group.title]);
+      sheet.mergeCells(groupRow.number, 1, groupRow.number, roles.length + 3);
+      groupRow.getCell(1).fill = fill(GROUP);
+      groupRow.getCell(1).font = { ...font, bold: true };
+
+      for (const permission of group.permissions) {
+        const values = roles.map((role) =>
+          (!role.isSystem && BASE_PERMISSIONS.includes(permission)) ||
+          role.permissions.includes(permission)
+            ? "✓"
+            : "",
+        );
+        const row = sheet.addRow([
+          PERMISSION_CATALOG[permission].label,
+          pagesForPermission(permission).join(", ") || "Sayfa içi işlem",
+          ...values,
+          `${values.filter(Boolean).length} / ${roles.length}`,
+        ]);
+        row.eachCell({ includeEmpty: true }, (cell, col) => {
+          cell.font = font;
+          cell.alignment = {
+            vertical: "middle",
+            horizontal: col > 2 ? "center" : "left",
+            wrapText: col <= 2,
+          };
+          cell.border = border;
+        });
+      }
+    }
+  }
+
+  /* --- Kişiler: ekrandaki gibi satırlar kişiler, sütunlar izinler (grup başlığı üstte) --- */
+  {
+    const activePeople = people
+      .filter((p) => p.isActive)
+      .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr"));
+    const permissions = GROUPS.flatMap((g) => g.permissions);
+    const lastOfGroup = new Set(GROUPS.map((g) => g.permissions[g.permissions.length - 1]));
+
+    const sheet = workbook.addWorksheet("Kişiler", {
+      views: [{ state: "frozen", xSplit: 2, ySplit: 2 }],
+      pageSetup: page,
+    });
+    sheet.columns = [{ width: 28 }, { width: 24 }, ...permissions.map(() => ({ width: 5 }))];
+
+    // 1. satır: grup başlıkları (birleştirilmiş)
+    const groupRow = sheet.addRow(["", "", ...permissions.map(() => "")]);
+    let col = 3;
+    for (const group of GROUPS) {
+      const from = col;
+      const to = col + group.permissions.length - 1;
+      groupRow.getCell(from).value = group.title;
+      if (to > from) sheet.mergeCells(groupRow.number, from, groupRow.number, to);
+      col = to + 1;
+    }
+    sheet.mergeCells(1, 1, 2, 1);
+    sheet.mergeCells(1, 2, 2, 2);
+    groupRow.getCell(1).value = "Kişi";
+    groupRow.getCell(2).value = "Rolleri";
+    groupRow.height = 30;
+    groupRow.eachCell({ includeEmpty: true }, (cell, index) => {
+      cell.fill = fill(index > 2 ? GROUP : HEADER);
+      cell.font = { ...font, bold: true };
+      cell.alignment = {
+        vertical: index > 2 ? "middle" : "bottom",
+        horizontal: index > 2 ? "center" : "left",
+        wrapText: true,
+      };
+      cell.border = border;
+    });
+
+    // 2. satır: izin adları dik
+    // mergeCells 2. satırı zaten oluşturdu; addRow 3. satıra yazardı
+    const permRow = sheet.getRow(2);
+    permissions.forEach((p, i) => {
+      permRow.getCell(i + 3).value = PERMISSION_CATALOG[p].label;
+    });
+    permRow.height = 170;
+    permRow.eachCell({ includeEmpty: true }, (cell, index) => {
+      cell.fill = fill(HEADER);
+      cell.font = { ...font, bold: index <= 2 };
+      cell.alignment = {
+        vertical: "bottom",
+        horizontal: index > 2 ? "center" : "left",
+        textRotation: index > 2 ? 90 : 0,
+        wrapText: true,
+      };
+      cell.border = {
+        ...border,
+        right: index > 2 && lastOfGroup.has(permissions[index - 3]) ? thick : thin,
+      };
+    });
+
+    for (const person of activePeople) {
+      const resolve = personCells.get(person.id);
+      const row = sheet.addRow([
+        fullName(person),
+        roleNames(person, roles),
+        ...permissions.map((permission) => {
+          const cell = resolve?.(permission) ?? null;
+          return cell === "role"
+            ? "✓"
+            : cell === "extra"
+              ? "K"
+              : cell === "inbox"
+                ? "E"
+                : cell === "blocked"
+                  ? "–"
+                  : "";
+        }),
+      ]);
+      row.eachCell({ includeEmpty: true }, (cell, index) => {
+        cell.font = font;
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: index > 2 ? "center" : "left",
+        };
+        cell.border = {
+          ...border,
+          right: index > 2 && lastOfGroup.has(permissions[index - 3]) ? thick : thin,
+        };
+        if (cell.value === "K") cell.fill = fill(EXTRA);
+      });
+    }
+
+    sheet.addRow([]);
+    sheet.addRow([
+      "✓ rolünden geliyor · K kişiye özel · E ekip yöneticisi / rapor aldığı için açık · – verilmiş ama çalışma şekli yüzünden kapalı",
+    ]);
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const url = URL.createObjectURL(
+    new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+  );
+  const today = new Date().toISOString().slice(0, 10);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `yetki-matrisi-${today}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------- İzin sütunu genişliği ---------- */
+
+/** Rol sütunu ve Toplam sütunu genişlikleri (tablodaki sınıflarla aynı) */
+const ROLE_COLUMN_WIDTH = 80;
+const TOTAL_COLUMN_WIDTH = 52;
+
+const NAME_WIDTH_KEY = "yetki-matrisi-izin-genisligi-v2";
+const NAME_WIDTH_MIN = 200;
+const NAME_WIDTH_MAX = 520;
+
+function clampWidth(value: number): number {
+  return Math.min(NAME_WIDTH_MAX, Math.max(NAME_WIDTH_MIN, Math.round(value)));
+}
+
+/**
+ * İzin sütununun genişliği.
+ * - Otomatik (varsayılan): tablonun alanından rol sütunları düşüldükten sonra
+ *   kalan genişlik; boşluk kalmaz. Rol eklendikçe daralır, NAME_WIDTH_MIN'e
+ *   inince tablo yana kaydırılır.
+ * - Elle: kenar sürüklenince o genişlikte kalır ve tarayıcıda hatırlanır.
+ *   Çift tıklayınca otomatiğe döner.
+ */
+function useResizableWidth(otherColumnsWidth: number) {
+  const [manual, setManual] = useState<number | null>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(NAME_WIDTH_KEY));
+      return saved ? clampWidth(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!container) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setContainerWidth(entry.contentRect.width);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [container]);
+
+  const auto = Math.max(
+    NAME_WIDTH_MIN,
+    Math.floor(containerWidth - otherColumnsWidth - 1),
+  );
+  const width = manual ?? (containerWidth > 0 ? auto : 230);
+
+  function save(value: number | null) {
+    try {
+      if (value === null) window.localStorage.removeItem(NAME_WIDTH_KEY);
+      else window.localStorage.setItem(NAME_WIDTH_KEY, String(value));
+    } catch {
+      // Gizli sekme vb.: yalnız bu oturumda geçerli olur
+    }
+  }
+
+  function startDrag(event: React.PointerEvent<HTMLElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    let latest = width;
+
+    const move = (moveEvent: PointerEvent) => {
+      latest = clampWidth(startWidth + moveEvent.clientX - startX);
+      setManual(latest);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      document.body.style.cursor = "";
+      save(latest);
+    };
+
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  }
+
+  function reset() {
+    setManual(null);
+    save(null);
+  }
+
+  return { width, startDrag, reset, attachContainer: setContainer };
+}

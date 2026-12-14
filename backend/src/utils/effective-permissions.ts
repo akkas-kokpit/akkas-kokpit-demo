@@ -1,0 +1,176 @@
+import {
+  BASE_PERMISSIONS,
+  PERMISSIONS,
+  type Permission,
+} from "../constants/permissions.js";
+import { adminEffectivePermissions } from "../constants/admin-permissions.js";
+
+/** Bir ekibin rolleri ve o rollerin izinleri */
+const TEAM_ROLE_SOURCE = {
+  id: true,
+  roles: {
+    select: {
+      role: {
+        select: {
+          isSystem: true,
+          permissions: { select: { permission: true } },
+        },
+      },
+    },
+  },
+} as const;
+
+type TeamRoleSource = {
+  id: number;
+  roles?: {
+    role: { isSystem: boolean; permissions: { permission: string }[] };
+  }[];
+};
+
+/**
+ * Bir kişinin izinlerini hesaplamak için veritabanından okunacak alanlar.
+ * Prisma sorgularında `include` / `select` olarak kullanılır.
+ */
+export const PERMISSION_SOURCES = {
+  roleAssignments: {
+    select: {
+      role: {
+        select: {
+          isSystem: true,
+          permissions: { select: { permission: true } },
+        },
+      },
+    },
+  },
+  extraPermissions: { select: { permission: true } },
+  // Ekip rolleri: kişi üyesi olduğu ekiplerin rollerini alır
+  teamMemberships: { select: { team: { select: TEAM_ROLE_SOURCE } } },
+  // Yönettiği ekipler: hem ekip rolleri hem izin sayfalarının otomatik açılması için
+  managedTeams: { select: TEAM_ROLE_SOURCE },
+  // Yarı zamanlı ve danışmanlarda izin modülü kapalı: çalışma şekli
+  profile: { select: { workType: true } },
+} as const;
+
+/** Bu çalışma şekillerinde izin modülü hiç açılmaz */
+const NO_LEAVE_WORK_TYPES: readonly string[] = ["PART_TIME", "CONSULTANT"];
+
+/** İzin modülünün bütün izinleri */
+const LEAVE_MODULE_PERMISSIONS = [
+  "leaves:view",
+  "leave-requests:view",
+  "leaves:approve",
+  "leaves:final-approve",
+] as const;
+
+type PermissionSourceUser = {
+  roleAssignments: {
+    role: { isSystem: boolean; permissions: { permission: string }[] };
+  }[];
+  extraPermissions: { permission: string }[];
+  /** Üyesi olduğu ekipler (rolleriyle). Eski sorgularda olmayabilir. */
+  teamMemberships?: { team: TeamRoleSource }[];
+  /** Yönettiği ekipler; roles yoksa yalnız "yönetici mi" bilgisi için kullanılır */
+  managedTeams: TeamRoleSource[];
+  /** Kişi kartı; yoksa çalışma şekli bilinmez (izin modülü kısıtlanmaz) */
+  profile?: { workType: string | null } | null;
+};
+
+/**
+ * Kişinin geçerli izinleri = rollerinin izinleri + ekiplerinin rolleri +
+ * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer;
+ * ekipten çıkınca kendiliğinden düşer. Admin rolü ekibe verilemez.
+ * Sabit (isSystem) bir rolü varsa (Admin) çalışan sayfaları dışındaki bütün
+ * izinleri alır; ileride eklenen yeni izinler Admin'e otomatik açılır.
+ *
+ * İzin modülü için otomatik kural (Yetkilendirme kutusu gerektirmez):
+ * - "İzinlerim" (leaves:view) artık otomatik değil; Yetkilendirme'den verilir.
+ * - Çalışma şekli yarı zamanlı ya da danışman olan kişide izin modülünün
+ *   hiçbir sayfası (İzinlerim, İzin talepleri, Tüm izinler) açılmaz.
+ * - "İzin talepleri" (leave-requests:view) kişi o anda bir ekibin yöneticisiyse
+ *   ya da yöneticisi olmayanların izinlerini onaylama (leaves:final-approve)
+ *   yetkisi varsa açılır. Ekip yöneticiliği bitince sayfa bir sonraki işlemde
+ *   kendiliğinden kapanır. "Tüm izinleri gör" (leaves:approve, İK) onay vermez,
+ *   bu sayfayı açmaz.
+ *
+ * Performans için otomatik kural:
+ * - "Performans Yönetimi" (kpi:view) kişi o anda bir ekibin yöneticisiyse
+ *   açılır. Ekranda yalnızca kendi ekibini görür ve değerlendirir; herkesi
+ *   görmek için "kpi:view-all" Yetkilendirme'den verilir
+ *   (bkz. services/performance.service.ts).
+ */
+export function collectPermissions(user: PermissionSourceUser): Permission[] {
+  const adminRole = user.roleAssignments.find((item) => item.role.isSystem);
+  if (adminRole) {
+    // Admin'in izinleri de kutularla belirlenir; "Yetkilendirme" her zaman açık.
+    return adminEffectivePermissions(
+      adminRole.role.permissions.map((item) => item.permission),
+    );
+  }
+
+  const granted = new Set<string>(BASE_PERMISSIONS);
+
+  for (const { role } of user.roleAssignments) {
+    for (const { permission } of role.permissions) granted.add(permission);
+  }
+
+  for (const role of teamRoles(user)) {
+    for (const { permission } of role.permissions) granted.add(permission);
+  }
+
+  for (const { permission } of user.extraPermissions) granted.add(permission);
+
+  // İzin modülü otomatik kuralı
+  if (user.managedTeams.length > 0 || granted.has("leaves:final-approve")) {
+    granted.add("leave-requests:view");
+  }
+
+  // Performans otomatik kuralı: ekip yöneticisi kendi ekibini yönetir
+  if (user.managedTeams.length > 0) {
+    granted.add("kpi:view");
+    // ÇSYS: ekip yöneticisi Tüm Personel Takibi'nde kendi ekibini görür;
+    // herkesi görmek için "pdks:view-all" gerekir (bkz. pdks.service.ts).
+    granted.add("pdks:admin");
+    // Ekibim: ekibinin raporu, mesai girişi ve çalışma modeli
+    granted.add("my-teams:view");
+  }
+
+  // Yarı zamanlı ve danışman: izin modülünün hiçbir sayfası açılmaz
+  // (İzinlerim, İzin talepleri, Tüm izinler, son onay). Rolünde, kişiye özel izinlerde
+  // ya da ekip yöneticiliğinden açılmış olsa bile kapatılır.
+  if (NO_LEAVE_WORK_TYPES.includes(user.profile?.workType ?? "")) {
+    for (const permission of LEAVE_MODULE_PERMISSIONS) granted.delete(permission);
+  }
+
+  // Listede olmayan (eski / yanlış yazılmış) değerler yok sayılır
+  return PERMISSIONS.filter((permission) => granted.has(permission));
+}
+
+/** Kişinin ekiplerinden (üyesi ya da yöneticisi olduğu) gelen roller */
+export function teamRoles(user: {
+  teamMemberships?: { team: TeamRoleSource }[];
+  managedTeams?: TeamRoleSource[];
+}): { isSystem: boolean; permissions: { permission: string }[] }[] {
+  const teams = [
+    ...(user.teamMemberships ?? []).map((item) => item.team),
+    ...(user.managedTeams ?? []),
+  ];
+  return teams
+    .flatMap((team) => team.roles ?? [])
+    .map((item) => item.role)
+    .filter((role) => !role.isSystem);
+}
+
+/**
+ * Prisma "bu izni kim taşıyor" koşulu: rolünden, ekip rolünden ya da kişiye
+ * özel. Admin'i ayrıca eklemek gerekiyorsa çağıran yer ekler.
+ * `OR: permissionHolderWhere("requests:manage")` biçiminde kullanılır.
+ */
+export function permissionHolderWhere(permission: string) {
+  const viaRole = { role: { permissions: { some: { permission } } } };
+  return [
+    { extraPermissions: { some: { permission } } },
+    { roleAssignments: { some: viaRole } },
+    { teamMemberships: { some: { team: { roles: { some: viaRole } } } } },
+    { managedTeams: { some: { roles: { some: viaRole } } } },
+  ];
+}
