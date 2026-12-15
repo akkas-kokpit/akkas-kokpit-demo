@@ -110,6 +110,8 @@ model User {
   pushDeviceStatuses       PushDeviceStatus[]
   dailyReportReminders     DailyReportReminder[]
   id                       Int                              @id @default(autoincrement())
+  tenantId                 Int
+  tenant                   Tenant                           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   firstName                String
   lastName                 String
   email                    String                           @unique
@@ -261,6 +263,8 @@ model User {
   personalKpiEntries          PersonalKpiResult[]
   developmentGoals            DevelopmentGoal[]     @relation("DevelopmentGoalUser")
   developmentGoalsCreated     DevelopmentGoal[]     @relation("DevelopmentGoalCreatedBy")
+
+  @@index([tenantId])
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -794,6 +798,32 @@ model Checkup {
   @@index([companyName])
   @@index([updatedAt])
   @@index([customerId])
+}
+
+/// Koqpit'i kullanan firma. İlk firma Akkaş'tır (id 1).
+/// "Customer" Akkaş'ın carileridir, bununla karıştırılmamalı.
+model Tenant {
+  id        Int      @id @default(autoincrement())
+  /// Kısa ad: küçük harf, rakam, tire (ör. "loris")
+  slug      String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  modules TenantModule[]
+  users   User[]
+}
+
+/// Firmanın açık modülleri
+model TenantModule {
+  tenantId   Int
+  moduleCode String
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, moduleCode])
 }
 
 model Module {
@@ -3718,24 +3748,24 @@ enum ChatMessageKind {
 }
 
 model ChatConversation {
-  id            Int                  @id @default(autoincrement())
-  type          ChatConversationType
+  id              Int                  @id @default(autoincrement())
+  type            ChatConversationType
   /// Grup adı (birebir sohbette boş)
-  name          String?
+  name            String?
   /// Grup açıklaması
-  description   String?
+  description     String?
   /// Grup fotoğrafı (uploads/chat altında)
   photoStoredName String?
   /// Birebir sohbet için "küçükId:büyükId"; iki kişi arasında tek sohbet olur
-  directKey     String?              @unique
-  createdById   Int
-  createdBy     User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
+  directKey       String?              @unique
+  createdById     Int
+  createdBy       User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
   /// Son mesajın zamanı (liste sıralaması)
-  lastMessageAt DateTime?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
-  members       ChatMember[]
-  messages      ChatMessage[]
+  lastMessageAt   DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  members         ChatMember[]
+  messages        ChatMessage[]
 
   @@index([lastMessageAt])
 }
@@ -3761,28 +3791,28 @@ model ChatMember {
 }
 
 model ChatMessage {
-  id             Int              @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   conversationId Int
-  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation   ChatConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   /// Sistem satırlarında boş
   senderId       Int?
-  sender         User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
-  kind           ChatMessageKind  @default(TEXT)
+  sender         User?               @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  kind           ChatMessageKind     @default(TEXT)
   body           String?
-  createdAt      DateTime         @default(now())
+  createdAt      DateTime            @default(now())
   /// Düzenleme, silme gibi değişiklikler açık ekranlara bu alanla yansır
-  updatedAt      DateTime         @updatedAt
+  updatedAt      DateTime            @updatedAt
   editedAt       DateTime?
   /// Silinen mesaj "Bu mesaj silindi" olarak kalır
   deletedAt      DateTime?
   /// Başka bir sohbetten iletildi
-  forwarded      Boolean          @default(false)
+  forwarded      Boolean             @default(false)
   /// Toplu mesajla gönderildi (her alıcıya birebir sohbetinde ayrı ayrı)
-  broadcast      Boolean          @default(false)
+  broadcast      Boolean             @default(false)
   /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
   replyToId      Int?
-  replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies        ChatMessage[]    @relation("ChatMessageReply")
+  replyTo        ChatMessage?        @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        ChatMessage[]       @relation("ChatMessageReply")
   attachments    ChatAttachment[]
   /// "Benden sil": bu kişiler mesajı artık görmez
   hiddenBy       ChatHiddenMessage[]
@@ -3821,18 +3851,18 @@ model ChatHiddenMessage {
 }
 
 model ChatAttachment {
-  id         Int         @id @default(autoincrement())
-  messageId  Int
-  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  fileName   String
-  storedName String      @unique
-  mimeType   String
-  size       Int
+  id          Int         @id @default(autoincrement())
+  messageId   Int
+  message     ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName    String
+  storedName  String      @unique
+  mimeType    String
+  size        Int
   /// Sesli mesaj kaydı (dosya olarak değil, oynatıcıyla gösterilir)
-  isVoice    Boolean     @default(false)
+  isVoice     Boolean     @default(false)
   /// Sesli mesajın süresi (saniye)
   durationSec Int?
-  createdAt  DateTime    @default(now())
+  createdAt   DateTime    @default(now())
 
   @@index([messageId])
 }
