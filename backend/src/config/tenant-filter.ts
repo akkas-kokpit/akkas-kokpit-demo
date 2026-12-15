@@ -15,6 +15,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "Role",
     "Team",
     "PdksLocation",
+    "Asset",
+    "AssetCategory",
 ]);
 
 /**
@@ -47,6 +49,9 @@ export const TENANT_RELATION_SCOPES: Readonly<
     ChatReaction: (tenantId) => ({ user: { tenantId } }),
     ChatHiddenMessage: (tenantId) => ({ user: { tenantId } }),
     ChatAttachment: (tenantId) => ({ message: { conversation: { createdBy: { tenantId } } } }),
+
+    // Demirbaş: cihaz hareketleri cihaza bağlı
+    AssetEvent: (tenantId) => ({ asset: { tenantId } }),
 };
 
 /** Koşul eklenen okuma / toplu işlemler */

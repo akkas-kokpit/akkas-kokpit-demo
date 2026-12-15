@@ -817,6 +817,8 @@ model Tenant {
   teams   Team[]
 
   pdksLocations PdksLocation[]
+  assetCategories AssetCategory[]
+  assets          Asset[]
 }
 
 /// Firmanın açık modülleri
@@ -1217,11 +1219,16 @@ enum AssetEventType {
 /// Demirbaş kategorileri (Dizüstü bilgisayar, Monitör...). Ekrandan eklenebilir.
 model AssetCategory {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Kategorinin firması: her firma kendi kategorilerini ekler (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
   assets Asset[]
+
+  @@unique([tenantId, name])
 }
 
 /// Telefon operatörleri (Turkcell, Vodafone, Türk Telekom). Ekrandan eklenebilir.
@@ -1239,6 +1246,9 @@ model PhoneOperator {
 /// Tablo adı eski kaldı: PersonnelAsset.
 model Asset {
   id             Int         @id @default(autoincrement())
+    /// Cihazın firması (depodaki cihaz kimseye bağlı olmadığı için ayrı tutulur)
+  tenantId       Int
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   categoryId     Int
   brand          String      @map("pcBrand")
   modelName      String      @map("pcModel")
@@ -1275,6 +1285,7 @@ model Asset {
   @@index([categoryId])
   @@index([status])
   @@index([operatorId]) // YENİ
+  @@index([tenantId])
   @@map("PersonnelAsset")
 }
 
