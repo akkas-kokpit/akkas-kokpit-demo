@@ -819,6 +819,12 @@ model Tenant {
   pdksLocations PdksLocation[]
   assetCategories AssetCategory[]
   assets          Asset[]
+
+  visitLocations       VisitLocation[]
+  visitPurposes        VisitPurpose[]
+  shipmentCarriers     ShipmentCarrier[]
+  shipmentPackageTypes ShipmentPackageType[]
+  shipmentSettings     ShipmentSettings?
 }
 
 /// Firmanın açık modülleri
@@ -2450,7 +2456,10 @@ enum VisitStatus {
 /// Ziyaret lokasyonu (ofis, şube, kat). Silinmez, pasife alınır.
 model VisitLocation {
   id               Int      @id @default(autoincrement())
-  name             String   @unique
+  /// Lokasyonun firması (ad firma içinde tekil)
+  tenantId         Int
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name             String
   isActive         Boolean  @default(true)
   sortOrder        Int      @default(0)
   /// Bu saatte (İstanbul, "SS:DD") içeride görünen ziyaretler otomatik çıkış yapar. Boşsa kapalı.
@@ -2462,6 +2471,8 @@ model VisitLocation {
   visits    Visit[]
   /// Kargo takibi de aynı lokasyon listesini kullanır
   shipments Shipment[]
+
+  @@unique([tenantId, name])
 }
 
 /// Lokasyondaki toplantı yeri (oda, salon). Silinmez, pasife alınır.
@@ -2484,13 +2495,18 @@ model MeetingRoom {
 /// Ziyaret amacı (Toplantı, Mülakat...). Silinmez, pasife alınır.
 model VisitPurpose {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Amacın firması (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   visits Visit[]
+
+  @@unique([tenantId, name])
 }
 
 /// Bir ziyaret. Ön kayıtla (EXPECTED) ya da resepsiyonda doğrudan girişle
@@ -3548,7 +3564,10 @@ enum ShipmentStatus {
 /// Kargo firması (Yurtiçi, Aras, kurye...). Silinmez, pasife alınır.
 model ShipmentCarrier {
   id          Int      @id @default(autoincrement())
-  name        String   @unique
+  /// Kargo firmasının hangi Koqpit firmasının listesinde olduğu (ad firma içinde tekil)
+  tenantId    Int
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
   /// Takip sayfası adresi; {takipNo} yerine takip numarası yazılır. Boşsa bağlantı gösterilmez.
   trackingUrl String?
   isActive    Boolean  @default(true)
@@ -3557,12 +3576,17 @@ model ShipmentCarrier {
   updatedAt   DateTime @updatedAt
 
   shipments Shipment[]
+
+  @@unique([tenantId, name])
 }
 
 /// Paket türü (Zarf, Koli, Tebligat...). Silinmez, pasife alınır.
 model ShipmentPackageType {
   id         Int      @id @default(autoincrement())
-  name       String   @unique
+  /// Paket türünün firması (ad firma içinde tekil)
+  tenantId   Int
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name       String
   /// Tebligat / resmi evrak: listede öne çıkar, süresi geliş günü işleyebilir
   isOfficial Boolean  @default(false)
   isActive   Boolean  @default(true)
@@ -3571,11 +3595,14 @@ model ShipmentPackageType {
   updatedAt  DateTime @updatedAt
 
   shipments Shipment[]
+
+  @@unique([tenantId, name])
 }
 
-/// Kargo modülünün tek satırlık ayarları (id her zaman 1)
+/// Kargo modülünün ayarları: firma başına bir satır
 model ShipmentSettings {
-  id           Int      @id @default(1)
+  tenantId     Int      @id
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   /// Gelen kargo bu kadar iş gününden uzun beklerse geciken sayılır
   reminderDays Int      @default(3)
   updatedAt    DateTime @updatedAt

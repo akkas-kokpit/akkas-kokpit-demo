@@ -17,6 +17,11 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "PdksLocation",
     "Asset",
     "AssetCategory",
+    "VisitLocation",
+    "VisitPurpose",
+    "ShipmentCarrier",
+    "ShipmentPackageType",
+    "ShipmentSettings",
 ]);
 
 /**
@@ -60,6 +65,12 @@ export const TENANT_RELATION_SCOPES: Readonly<
     RequestFollower: (tenantId) => ({ request: { requester: { tenantId } } }),
     RequestRead: (tenantId) => ({ request: { requester: { tenantId } } }),
     RequestEvent: (tenantId) => ({ request: { requester: { tenantId } } }),
+
+    // Resepsiyon: oda lokasyona; ziyaret, kargo ve santral kaydı kaydedenin firmasına bağlı
+    MeetingRoom: (tenantId) => ({ location: { tenantId } }),
+    Visit: (tenantId) => ({ createdBy: { tenantId } }),
+    Shipment: (tenantId) => ({ createdBy: { tenantId } }),
+    SwitchboardCall: (tenantId) => ({ createdBy: { tenantId } }),
 };
 
 /** Koşul eklenen okuma / toplu işlemler */
