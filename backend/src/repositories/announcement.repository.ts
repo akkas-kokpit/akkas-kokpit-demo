@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 const withAuthor = {
@@ -52,8 +53,11 @@ export class AnnouncementRepository {
     return prisma.announcement.findUnique({ where: { id }, include: withAuthor });
   }
 
-  create(data: Prisma.AnnouncementUncheckedCreateInput) {
-    return prisma.announcement.create({ data, include: withAuthor });
+  create(data: Omit<Prisma.AnnouncementUncheckedCreateInput, "tenantId">) {
+    return prisma.announcement.create({
+      data: { ...data, tenantId: requireTenantId() },
+      include: withAuthor,
+    });
   }
 
   update(id: number, data: Prisma.AnnouncementUncheckedUpdateInput) {

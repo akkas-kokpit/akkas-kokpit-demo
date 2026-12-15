@@ -22,8 +22,11 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "ShipmentCarrier",
     "ShipmentPackageType",
     "ShipmentSettings",
+    "GroupCompany",
+    "JobTitle",
+    "TrainingTopic",
+    "Announcement",
 ]);
-
 /**
  * Kendi tenantId sütunu olmayan, firması bağlı olduğu kişiden ya da üst
  * kayıttan anlaşılan tablolar. Bu tablolara yapılan sorgulara "bağlı kayıt bu
@@ -71,8 +74,20 @@ export const TENANT_RELATION_SCOPES: Readonly<
     Visit: (tenantId) => ({ createdBy: { tenantId } }),
     Shipment: (tenantId) => ({ createdBy: { tenantId } }),
     SwitchboardCall: (tenantId) => ({ createdBy: { tenantId } }),
-};
 
+    // Kişiler: kişi kartı ve ona bağlı bilgiler kişinin firmasına bağlı
+    PersonnelProfile: (tenantId) => ({ user: { tenantId } }),
+    Dependent: (tenantId) => ({ profile: { user: { tenantId } } }),
+    EmergencyContact: (tenantId) => ({ profile: { user: { tenantId } } }),
+    PersonnelDocument: (tenantId) => ({ profile: { user: { tenantId } } }),
+    PersonnelGmailAccount: (tenantId) => ({ profile: { user: { tenantId } } }),
+    SensitiveAccessLog: (tenantId) => ({ target: { tenantId } }),
+
+    // Bilgi Merkezi ve Duyurular: okuma işaretleri ve ekler
+    TrainingView: (tenantId) => ({ topic: { tenantId } }),
+    AnnouncementRead: (tenantId) => ({ announcement: { tenantId } }),
+    AnnouncementAttachment: (tenantId) => ({ announcement: { tenantId } }),
+};
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([
     "findMany",

@@ -825,6 +825,11 @@ model Tenant {
   shipmentCarriers     ShipmentCarrier[]
   shipmentPackageTypes ShipmentPackageType[]
   shipmentSettings     ShipmentSettings?
+
+  groupCompanies GroupCompany[]
+  jobTitles      JobTitle[]
+  trainingTopics TrainingTopic[]
+  announcements  Announcement[]
 }
 
 /// Firmanın açık modülleri
@@ -1090,22 +1095,32 @@ enum SensitiveAction {
 /// Grup şirketleri (Excel'deki "Firma": Akkaş OSGB vb.)
 model GroupCompany {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Hangi Koqpit firmasının listesi (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
   profiles PersonnelProfile[]
+
+  @@unique([tenantId, name])
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
 model JobTitle {
   id        Int      @id @default(autoincrement())
-  nameTr    String   @unique
+  /// Unvanın firması (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  nameTr    String
   nameEn    String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
   profiles PersonnelProfile[]
+
+  @@unique([tenantId, nameTr])
 }
 
 /// Kişi kartı. Her User için en fazla bir tane.
@@ -3675,6 +3690,9 @@ model Shipment {
 ///   category konunun adı; Eğitimler'i açan herkes görür.
 model TrainingTopic {
   id             Int     @id @default(autoincrement())
+    /// Eğitimin firması: her firma kendi eğitimlerini ekler
+  tenantId       Int
+  tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   pageHref       String?
   pagePermission String?
   category       String?
@@ -3703,6 +3721,7 @@ model TrainingTopic {
 
   @@index([pageHref, sortOrder])
   @@index([category, sortOrder])
+  @@index([tenantId])
 }
 
 /// Kişinin "İzledim" işareti
@@ -3732,6 +3751,9 @@ enum AnnouncementPriority {
 /// Kokpit duyurusu: yayındayken, okumayan herkese girişte açılır pencerede gösterilir
 model Announcement {
   id          Int                  @id @default(autoincrement())
+    /// Duyurunun firması (yayınlayan silinse de firma bilinsin diye ayrı tutulur)
+  tenantId    Int
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   title       String
   /// Sade biçim: boş satır paragraf, "- " madde, **kalın**
   body        String               @db.Text
@@ -3750,13 +3772,14 @@ model Announcement {
   /// Metnin üstünde görünen görsel (isteğe bağlı)
   imageStoredName String?
   imageFileName   String?
-  imageSize       Int?
-
+  imageSize       Int? 
+  
   createdBy   User?                    @relation("AnnouncementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   reads       AnnouncementRead[]
   attachments AnnouncementAttachment[]
 
   @@index([isPublished, publishAt])
+  @@index([tenantId])
 }
 
 /// "Okudum" kaydı: kişi duyuruyu okuduktan sonra pencere bir daha açılmaz

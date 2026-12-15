@@ -27,6 +27,7 @@ import JSZip from "jszip";
 import { prisma } from "../config/env.js";
 import { isPermission } from "../constants/permissions.js";
 import { TrainingRepository } from "../repositories/training.repository.js";
+import { runWithTenant } from "../utils/tenant-context.js";
 import {
   TRAINING_UPLOAD_DIR,
   newTrainingStoredName,
@@ -266,7 +267,17 @@ async function main() {
   if (counts.failed) process.exitCode = 1;
 }
 
-main()
+/** Eğitimler seçilen firmaya eklenir; firma bağlamında çalışır */
+async function run() {
+  const slug = option("firma")?.trim().toLowerCase();
+  if (!slug) throw new Error("Firma seçilmedi: --firma <kısa-ad> ekleyin (ör. --firma demo).");
+  const tenant = await prisma.tenant.findUnique({ where: { slug } });
+  if (!tenant) throw new Error(`"${slug}" kısa adlı firma bulunamadı.`);
+  console.log(`Firma: ${tenant.name}`);
+  await runWithTenant(tenant.id, main);
+}
+
+run()
   .catch((error) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
