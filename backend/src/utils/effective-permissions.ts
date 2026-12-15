@@ -4,6 +4,8 @@ import {
   type Permission,
 } from "../constants/permissions.js";
 import { adminEffectivePermissions } from "../constants/admin-permissions.js";
+// YENİ: firmanın açık modüllerine göre izin verilen yetkiler
+import { permissionsAllowedByModules } from "../constants/tenant-modules.js";
 
 /** Bir ekibin rolleri ve o rollerin izinleri */
 const TEAM_ROLE_SOURCE = {
@@ -49,6 +51,10 @@ export const PERMISSION_SOURCES = {
   managedTeams: { select: TEAM_ROLE_SOURCE },
   // Yarı zamanlı ve danışmanlarda izin modülü kapalı: çalışma şekli
   profile: { select: { workType: true } },
+  // YENİ: kişinin firması ve firmanın açık modülleri
+  tenant: {
+    select: { isActive: true, modules: { select: { moduleCode: true } } },
+  },
 } as const;
 
 /** Bu çalışma şekillerinde izin modülü hiç açılmaz */
@@ -73,9 +79,32 @@ type PermissionSourceUser = {
   managedTeams: TeamRoleSource[];
   /** Kişi kartı; yoksa çalışma şekli bilinmez (izin modülü kısıtlanmaz) */
   profile?: { workType: string | null } | null;
+  /** YENİ: kişinin firması ve açık modülleri (zorunlu: unutulursa tip hatası verir) */
+  tenant: { isActive: boolean; modules: { moduleCode: string }[] };
 };
 
 /**
+ * YENİ: Kişinin geçerli yetkileri. Önce rollerden gelen yetkiler hesaplanır
+ * (collectRolePermissions), sonra firmanın açık olmayan modüllerine ait
+ * yetkiler düşürülür. Firma pasifse hiç yetki yoktur.
+ */
+export function collectPermissions(user: PermissionSourceUser): Permission[] {
+  // Pasif firmada hiçbir yetki yok
+  if (!user.tenant.isActive) return [];
+
+  // Firmanın açık modüllerinde olmayan yetkiler düşer (Admin dahil)
+  const allowed = permissionsAllowedByModules(
+    user.tenant.modules.map((item) => item.moduleCode),
+  );
+  return collectRolePermissions(user).filter((permission) =>
+    allowed.has(permission),
+  );
+}
+
+/**
+ * Firma kısıtı uygulanmadan, rollerden ve kurallardan gelen yetkiler.
+ * (Eskiden adı collectPermissions'tı; içeriği değişmedi.)
+ *
  * Kişinin geçerli izinleri = rollerinin izinleri + ekiplerinin rolleri +
  * kişiye özel izinler. Ekip rolleri ekibin yöneticisine ve üyelerine geçer;
  * ekipten çıkınca kendiliğinden düşer. Admin rolü ekibe verilemez.
@@ -98,7 +127,7 @@ type PermissionSourceUser = {
  *   görmek için "kpi:view-all" Yetkilendirme'den verilir
  *   (bkz. services/performance.service.ts).
  */
-export function collectPermissions(user: PermissionSourceUser): Permission[] {
+function collectRolePermissions(user: PermissionSourceUser): Permission[] {
   const adminRole = user.roleAssignments.find((item) => item.role.isSystem);
   if (adminRole) {
     // Admin'in izinleri de kutularla belirlenir; "Yetkilendirme" her zaman açık.
