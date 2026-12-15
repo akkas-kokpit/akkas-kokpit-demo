@@ -1,6 +1,7 @@
 import type { User } from "../generated/prisma/client.js";
 
-import { env } from "../config/env.js";
+import { env, prisma } from "../config/env.js";
+import { TENANT_INACTIVE_MESSAGE } from "../constants/auth.js";
 import { AppError } from "../errors/app-error.js";
 import type { AuthSessionRepository } from "../repositories/auth-session.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
@@ -50,6 +51,19 @@ export class AuthService {
       throw new AppError("Kullanıcı hesabı pasif durumda.", {
         statusCode: HTTP_STATUS.FORBIDDEN,
         code: "USER_INACTIVE",
+      });
+    }
+
+    // Firması pasif olan kişi giriş yapamaz (şifre doğru olsa bile)
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: user.tenantId },
+      select: { isActive: true },
+    });
+
+    if (!tenant?.isActive) {
+      throw new AppError(TENANT_INACTIVE_MESSAGE, {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "TENANT_INACTIVE",
       });
     }
 

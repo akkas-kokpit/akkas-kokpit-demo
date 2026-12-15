@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import type { ModuleCode } from "../constants/modules.js";
 import type { Permission } from "../constants/permissions.js";
 import { AppError } from "../errors/app-error.js";
+import { TENANT_INACTIVE_MESSAGE } from "../constants/auth.js";
 import type { UserRole } from "../generated/prisma/client.js";
 import { AuthSessionRepository } from "../repositories/auth-session.repository.js";
 import { collectPermissions } from "../utils/effective-permissions.js";
@@ -60,6 +61,15 @@ export const authenticate = async (
       throw new AppError("Kullanıcı hesabı pasif durumda.", {
         statusCode: HTTP_STATUS.UNAUTHORIZED,
         code: "USER_INACTIVE",
+      });
+    }
+
+
+    // Firma pasife alınınca açık oturumlar da hemen geçersiz olur
+    if (!session.user.tenant.isActive) {
+      throw new AppError(TENANT_INACTIVE_MESSAGE, {
+        statusCode: HTTP_STATUS.UNAUTHORIZED,
+        code: "TENANT_INACTIVE",
       });
     }
 
