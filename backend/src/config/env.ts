@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.js";
+import { tenantFilter } from "./tenant-filter.js";
 
 const port = Number(process.env.PORT ?? 4001);
 const databaseUrl = process.env.DATABASE_URL;
@@ -34,7 +35,11 @@ const adapter = new PrismaPg({
   connectionString: env.databaseUrl,
 });
 
-export const prisma = new PrismaClient({
+const basePrisma = new PrismaClient({
   adapter,
   log: env.nodeEnv === "development" ? ["warn", "error"] : ["error"],
 });
+
+// Çok firmalı yapı: firmaya ait tablolara otomatik firma filtresi
+// (bkz. config/tenant-filter.ts). Filtre sorguların tiplerini değiştirmez.
+export const prisma = basePrisma.$extends(tenantFilter) as unknown as PrismaClient;

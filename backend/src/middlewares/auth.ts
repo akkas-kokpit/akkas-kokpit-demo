@@ -9,6 +9,7 @@ import { AuthSessionRepository } from "../repositories/auth-session.repository.j
 import { collectPermissions } from "../utils/effective-permissions.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { verifyAccessToken } from "../utils/jwt.js";
+import { runWithTenant } from "../utils/tenant-context.js";
 
 const authSessionRepository = new AuthSessionRepository();
 
@@ -83,7 +84,9 @@ export const authenticate = async (
     };
 
     res.locals.authSessionId = session.id;
-    next();
+    // İsteğin geri kalanı kişinin firması bağlamında çalışır: firmaya ait
+    // tablolardaki sorgular otomatik olarak bu firmaya süzülür
+    runWithTenant(session.user.tenantId, () => next());
   } catch (error) {
     next(error);
   }
