@@ -52,6 +52,14 @@ export const TENANT_RELATION_SCOPES: Readonly<
 
     // Demirbaş: cihaz hareketleri cihaza bağlı
     AssetEvent: (tenantId) => ({ asset: { tenantId } }),
+
+    // Yazılım Talepleri: talep, açan kişinin firmasına; diğerleri talebe bağlı
+    Request: (tenantId) => ({ requester: { tenantId } }),
+    RequestComment: (tenantId) => ({ request: { requester: { tenantId } } }),
+    RequestAttachment: (tenantId) => ({ request: { requester: { tenantId } } }),
+    RequestFollower: (tenantId) => ({ request: { requester: { tenantId } } }),
+    RequestRead: (tenantId) => ({ request: { requester: { tenantId } } }),
+    RequestEvent: (tenantId) => ({ request: { requester: { tenantId } } }),
 };
 
 /** Koşul eklenen okuma / toplu işlemler */
