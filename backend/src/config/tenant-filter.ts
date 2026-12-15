@@ -12,8 +12,9 @@ import { currentTenantId } from "../utils/tenant-context.js";
  */
 export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "User",
+    "Role",
+    "Team",
 ]);
-
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([
     "findMany",

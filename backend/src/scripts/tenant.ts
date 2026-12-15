@@ -17,6 +17,7 @@ import {
     TENANT_MODULES,
     type TenantModuleCode,
 } from "../constants/tenant-modules.js";
+import { copyTemplateRoles } from "../utils/tenant-roles.js";
 
 const USAGE = `Kullanım:
   npm run tenant -- list
@@ -107,7 +108,11 @@ async function create(args: string[]) {
         },
     });
 
+    // Varsayılan roller (Admin, Çalışan...) Demo firmasından kopyalanır
+    const roleCount = await copyTemplateRoles(tenant.id);
+
     console.log(`Firma oluşturuldu: #${tenant.id} ${tenant.slug} · ${tenant.name}`);
+    console.log(`Roller: ${roleCount} rol Demo firmasından kopyalandı`);
     console.log(`Modüller: ${modules.join(", ") || "(modül yok)"}`);
     console.log(`İlk yönetici: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN ${tenant.slug}`);
 }

@@ -23,3 +23,16 @@ export function runWithTenant<T>(tenantId: number, action: () => T): T {
 export function currentTenantId(): number | undefined {
     return storage.getStore()?.tenantId;
 }
+
+
+/**
+ * O anki isteğin firması; yoksa hata. Yeni kayıt açarken firmanın açıkça
+ * yazılması gereken yerlerde kullanılır (giriş yapmış istek içinde çalışır).
+ */
+export function requireTenantId(): number {
+    const tenantId = currentTenantId();
+    if (tenantId === undefined) {
+        throw new Error("Firma bilgisi bulunamadı (istek firma bağlamında değil).");
+    }
+    return tenantId;
+}

@@ -813,6 +813,8 @@ model Tenant {
 
   modules TenantModule[]
   users   User[]
+  roles   Role[]
+  teams   Team[]
 }
 
 /// Firmanın açık modülleri
@@ -849,13 +851,18 @@ model UserModule {
 /// isSystem: Admin gibi silinemeyen, izinleri değiştirilemeyen rol.
 model Role {
   id          Int                  @id @default(autoincrement())
-  name        String               @unique
+  /// Rolün firması: her firmanın kendi rolleri var (ad firma içinde tekil)
+  tenantId    Int
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
   isSystem    Boolean              @default(false)
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
   permissions RolePermission[]
   users       UserRoleAssignment[]
   teams       TeamRole[]
+
+  @@unique([tenantId, name])
 }
 
 /// Bir rolün sahip olduğu izinler. permission: "vehicles:manage" gibi
@@ -973,7 +980,10 @@ model SalesVisitDay {
 
 model Team {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Ekibin firması (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   managerId Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -988,6 +998,7 @@ model Team {
   /// Departman KPI'ları (şablondan ya da elle)
   departmentKpis     DepartmentKpi[]
 
+  @@unique([tenantId, name])
   @@index([managerId])
 }
 
