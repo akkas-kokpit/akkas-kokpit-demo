@@ -5,3 +5,5 @@ backend/scripts/*.csv
 backend/*.xlsx
 
 backend/scripts/zimmet-aktarim.json
+
+/data/
