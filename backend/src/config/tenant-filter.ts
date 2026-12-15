@@ -14,7 +14,29 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "User",
     "Role",
     "Team",
+    "PdksLocation",
 ]);
+
+/**
+ * Kendi tenantId sütunu olmayan, firması bağlı olduğu kişiden ya da üst
+ * kayıttan anlaşılan tablolar. Bu tablolara yapılan sorgulara "bağlı kayıt bu
+ * firmada" koşulu eklenir (ör. mesai kaydı → kişinin firması).
+ * Yeni kayıtlarda bir şey eklenmez: bağlanan kişi zaten firmaya göre süzülerek
+ * seçilir.
+ */
+export const TENANT_RELATION_SCOPES: Readonly<
+    Record<string, (tenantId: number) => Record<string, unknown>>
+> = {
+    // ÇSYS: mesai kayıtları kişiye bağlı
+    PdksWorkSession: (tenantId) => ({ user: { tenantId } }),
+    PdksEvent: (tenantId) => ({ session: { user: { tenantId } } }),
+    PdksOvertimeRequest: (tenantId) => ({ user: { tenantId } }),
+    PdksShiftHistory: (tenantId) => ({ user: { tenantId } }),
+    PdksLateAlert: (tenantId) => ({ recipient: { tenantId } }),
+    PdksLateNotice: (tenantId) => ({ user: { tenantId } }),
+    PdksWorkSchedule: (tenantId) => ({ user: { tenantId } }),
+};
+
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([
     "findMany",
@@ -28,7 +50,7 @@ const WHERE_OPERATIONS = new Set([
     "deleteMany",
 ]);
 
-/** Tek kayıt işlemleri: where'e tenantId eklenir (Prisma buna izin verir) */
+/** Tek kayıt işlemleri: where'e koşul eklenir (Prisma buna izin verir) */
 const UNIQUE_OPERATIONS = new Set([
     "findUnique",
     "findUniqueOrThrow",
@@ -79,22 +101,33 @@ export const tenantFilter = Prisma.defineExtension({
         $allModels: {
             async $allOperations({ model, operation, args, query }) {
                 const tenantId = currentTenantId();
-                if (tenantId === undefined || !TENANT_SCOPED_MODELS.has(model)) {
-                    return query(args);
-                }
+                if (tenantId === undefined) return query(args);
 
+                const ownColumn = TENANT_SCOPED_MODELS.has(model);
+                const relationScope = TENANT_RELATION_SCOPES[model];
+                if (!ownColumn && !relationScope) return query(args);
+
+                // Eklenecek koşul: kendi sütunu varsa tenantId, yoksa bağlı kayıt üzerinden
+                const scope = ownColumn ? { tenantId } : relationScope!(tenantId);
                 const next = { ...(args as AnyArgs) };
 
                 if (WHERE_OPERATIONS.has(operation)) {
-                    next.where = next.where ? { AND: [next.where, { tenantId }] } : { tenantId };
+                    next.where = next.where ? { AND: [next.where, scope] } : scope;
                 } else if (UNIQUE_OPERATIONS.has(operation)) {
-                    next.where = { ...next.where, tenantId };
-                    if (operation === "upsert") next.create = withTenant(next.create, tenantId);
+                    const where = next.where ?? {};
+                    const and = where.AND === undefined ? [] : [where.AND].flat();
+                    next.where = { ...where, AND: [...and, scope] };
+                    if (ownColumn && operation === "upsert") {
+                        next.create = withTenant(next.create, tenantId);
+                    }
                 }
 
-                if (operation === "create") {
+                if (ownColumn && operation === "create") {
                     next.data = withTenant(next.data, tenantId);
-                } else if (operation === "createMany" || operation === "createManyAndReturn") {
+                } else if (
+                    ownColumn &&
+                    (operation === "createMany" || operation === "createManyAndReturn")
+                ) {
                     next.data = Array.isArray(next.data)
                         ? next.data.map((item) => withTenant(item, tenantId))
                         : withTenant(next.data, tenantId);

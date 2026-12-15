@@ -815,6 +815,8 @@ model Tenant {
   users   User[]
   roles   Role[]
   teams   Team[]
+
+  pdksLocations PdksLocation[]
 }
 
 /// Firmanın açık modülleri
@@ -1882,6 +1884,9 @@ model PdksWorkSession {
 /// .env'deki PDKS_OFFICE_* / PDKS_SECOND_OFFICE_* konumları kullanılır.
 model PdksLocation {
   id           Int      @id @default(autoincrement())
+  /// Lokasyonun firması: her firma kendi ofislerini ekler
+  tenantId     Int
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   name         String
   latitude     Float
   longitude    Float
@@ -1889,6 +1894,8 @@ model PdksLocation {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 model PdksEvent {
