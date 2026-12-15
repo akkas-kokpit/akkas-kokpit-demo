@@ -10,7 +10,9 @@ import { currentTenantId } from "../utils/tenant-context.js";
  * Bir tabloyu firmaya ayırmak için: tabloya tenantId sütunu eklenir ve adı
  * buraya yazılır.
  */
-export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([]);
+export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
+    "User",
+]);
 
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([
