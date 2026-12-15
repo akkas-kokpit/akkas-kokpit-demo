@@ -53,6 +53,7 @@ async function main() {
     const actor = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
+          tenant: { connect: { id: 1 } },
           firstName: "KPI",
           lastName: `Test ${label}`,
           email,

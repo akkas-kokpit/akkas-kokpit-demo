@@ -65,6 +65,7 @@ export const authenticate = async (
 
     req.user = {
       id: session.user.id,
+      tenantId: session.user.tenantId,
       role: session.user.role,
       mustChangePassword: session.user.mustChangePassword,
       modules: session.user.modules.map((item) => item.module.code),

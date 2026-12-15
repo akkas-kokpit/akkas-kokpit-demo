@@ -6,15 +6,17 @@ declare global {
     interface Request {
       user?: {
         id: number;
+        /** Kişinin firması */
+        tenantId: number;
         role: UserRole;
         mustChangePassword: boolean;
         /** Kullanıcının aktif modül kodları (örn. SATIS) */
         modules: string[];
-                /** Rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
+        /** Rollerinden ve kişiye özel izinlerinden gelen geçerli izinler */
         permissions: Permission[];
       };
     }
   }
 }
 
-export {};
+export { };
