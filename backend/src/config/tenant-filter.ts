@@ -39,6 +39,14 @@ export const TENANT_RELATION_SCOPES: Readonly<
     // İzin: izin kişiye, izin belgesi izne bağlı
     UserLeave: (tenantId) => ({ user: { tenantId } }),
     LeaveAttachment: (tenantId) => ({ leave: { user: { tenantId } } }),
+
+    // KİS: sohbet, kuranın firmasına; mesaj ve ekleri sohbete bağlı
+    ChatConversation: (tenantId) => ({ createdBy: { tenantId } }),
+    ChatMember: (tenantId) => ({ user: { tenantId } }),
+    ChatMessage: (tenantId) => ({ conversation: { createdBy: { tenantId } } }),
+    ChatReaction: (tenantId) => ({ user: { tenantId } }),
+    ChatHiddenMessage: (tenantId) => ({ user: { tenantId } }),
+    ChatAttachment: (tenantId) => ({ message: { conversation: { createdBy: { tenantId } } } }),
 };
 
 /** Koşul eklenen okuma / toplu işlemler */
