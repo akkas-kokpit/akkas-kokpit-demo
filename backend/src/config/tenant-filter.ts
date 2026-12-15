@@ -35,6 +35,10 @@ export const TENANT_RELATION_SCOPES: Readonly<
     PdksLateAlert: (tenantId) => ({ recipient: { tenantId } }),
     PdksLateNotice: (tenantId) => ({ user: { tenantId } }),
     PdksWorkSchedule: (tenantId) => ({ user: { tenantId } }),
+
+    // İzin: izin kişiye, izin belgesi izne bağlı
+    UserLeave: (tenantId) => ({ user: { tenantId } }),
+    LeaveAttachment: (tenantId) => ({ leave: { user: { tenantId } } }),
 };
 
 /** Koşul eklenen okuma / toplu işlemler */
