@@ -207,11 +207,15 @@ export class AuthService {
 
   /** Girişte ve profilde dönen kullanıcı bilgisi: modüller, izinler, ekipler ve cinsiyet (avatar için) */
   private async toAuthUser(user: User): Promise<AuthUser> {
-    const [modules, permissions, teams, gender] = await Promise.all([
+    const [modules, permissions, teams, gender, tenant] = await Promise.all([
       this.userRepository.findModuleCodes(user.id),
       this.userRepository.findPermissions(user.id),
       this.userRepository.findTeamNames(user.id),
       this.userRepository.findGender(user.id),
+      prisma.tenant.findUniqueOrThrow({
+        where: { id: user.tenantId },
+        select: { id: true, slug: true, name: true, modules: { select: { moduleCode: true } } },
+      }),
     ]);
 
     return {
@@ -219,6 +223,12 @@ export class AuthService {
       teams,
       gender,
       photoUrl: photoUrlFor(user.photoStoredName),
+      tenant: {
+        id: tenant.id,
+        slug: tenant.slug,
+        name: tenant.name,
+        modules: tenant.modules.map((item) => item.moduleCode),
+      },
     };
   }
 
