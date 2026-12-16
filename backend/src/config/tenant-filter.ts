@@ -26,6 +26,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "JobTitle",
     "TrainingTopic",
     "Announcement",
+    "Customer",
+    "CustomerImport",
 ]);
 /**
  * Kendi tenantId sütunu olmayan, firması bağlı olduğu kişiden ya da üst
@@ -87,6 +89,9 @@ export const TENANT_RELATION_SCOPES: Readonly<
     TrainingView: (tenantId) => ({ topic: { tenantId } }),
     AnnouncementRead: (tenantId) => ({ announcement: { tenantId } }),
     AnnouncementAttachment: (tenantId) => ({ announcement: { tenantId } }),
+
+    // Cari: firma kişileri bağlı olduğu cariye bağlı
+    CustomerContact: (tenantId) => ({ customer: { tenantId } }),
 };
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([

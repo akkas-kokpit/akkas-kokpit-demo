@@ -26,6 +26,7 @@ import {
   buildCustomerSearchText,
   normalizeSearch,
 } from "../utils/customer-search.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 /** Normal Prisma bağlantısı ya da işlem (transaction) içindeki bağlantı */
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -139,6 +140,7 @@ export async function resolveCustomer(
   const name = firm.name.trim();
   const created = await db.customer.create({
     data: {
+      tenantId: requireTenantId(),
       source: "USER",
       name,
       address1: firm.address?.trim() || null,
@@ -215,19 +217,19 @@ export async function recordContacts(
       where: { id: current.id },
       data: isNewer
         ? {
-            fullName,
-            role: incoming.role ?? current.role,
-            phone: incoming.phone ?? current.phone,
-            email: incoming.email ?? current.email,
-            sourceType,
-            sourceId,
-            lastSeenAt: seenAt,
-          }
+          fullName,
+          role: incoming.role ?? current.role,
+          phone: incoming.phone ?? current.phone,
+          email: incoming.email ?? current.email,
+          sourceType,
+          sourceId,
+          lastSeenAt: seenAt,
+        }
         : {
-            role: current.role ?? incoming.role,
-            phone: current.phone ?? incoming.phone,
-            email: current.email ?? incoming.email,
-          },
+          role: current.role ?? incoming.role,
+          phone: current.phone ?? incoming.phone,
+          email: current.email ?? incoming.email,
+        },
     });
   }
 }

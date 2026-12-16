@@ -37,6 +37,7 @@ import {
 } from "../utils/customer-dedupe.js";
 import { buildCustomerSearchText, normalizeSearch } from "../utils/customer-search.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import { companyKey, mergeUserFirmsIntoCari, type Db } from "./customer-registry.js";
 
 /* =================================================================
@@ -125,7 +126,7 @@ export async function readCustomerWorkbook(
   if (missing.length) {
     throw invalidFile(
       `"${sheet.name}" sayfasının ilk satırında şu sütunlar bulunamadı: ${missing.join(", ")}. ` +
-        "Sütun başlıklarını kontrol edin.",
+      "Sütun başlıklarını kontrol edin.",
     );
   }
 
@@ -544,6 +545,7 @@ export async function applyCustomerImport(
     async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_ID}::bigint)::text AS locked`;
       const plan = await planCustomerImport(tx, sheet.rows);
+      const tenantId = requireTenantId();
 
       const createdFirms: { id: number; name: string; units: string[] }[] = [];
       for (let i = 0; i < plan.creates.length; i += BATCH_SIZE) {
@@ -552,6 +554,7 @@ export async function applyCustomerImport(
           data: plan.creates.slice(i, i + BATCH_SIZE).map(({ group, units }) => {
             const r = group.kept;
             return {
+              tenantId,
               importKey: group.key,
               source: "CARI" as const,
               name: r.title!,
@@ -600,6 +603,7 @@ export async function applyCustomerImport(
       // Geçmiş: Excel saklanmaz, sadece ne değiştiği (TC içermez)
       const history = await tx.customerImport.create({
         data: {
+          tenantId,
           fileName: meta.fileName.slice(0, 255),
           sheetName: sheet.sheetName,
           excelRows: sheet.rows.length + sheet.noTitleRows.length,

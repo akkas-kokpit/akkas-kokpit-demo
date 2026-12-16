@@ -822,7 +822,7 @@ model Tenant {
   roles   Role[]
   teams   Team[]
 
-  pdksLocations PdksLocation[]
+  pdksLocations   PdksLocation[]
   assetCategories AssetCategory[]
   assets          Asset[]
 
@@ -836,6 +836,9 @@ model Tenant {
   jobTitles      JobTitle[]
   trainingTopics TrainingTopic[]
   announcements  Announcement[]
+
+  customers       Customer[]
+  customerImports CustomerImport[]
 }
 
 /// Firmanın açık modülleri
@@ -1273,7 +1276,7 @@ model PhoneOperator {
 /// Tablo adı eski kaldı: PersonnelAsset.
 model Asset {
   id             Int         @id @default(autoincrement())
-    /// Cihazın firması (depodaki cihaz kimseye bağlı olmadığı için ayrı tutulur)
+  /// Cihazın firması (depodaki cihaz kimseye bağlı olmadığı için ayrı tutulur)
   tenantId       Int
   tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   categoryId     Int
@@ -1648,8 +1651,11 @@ enum ContactSourceType {
 /// Firma önerisi ve otomatik doldurma buradan çalışır.
 model Customer {
   id           Int            @id @default(autoincrement())
-  /// Cari aktarımının anahtarı. Kullanıcı firmalarında boş.
-  importKey    String?        @unique
+  /// Carinin hangi Koqpit firmasına ait olduğu
+  tenantId     Int
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Cari aktarımının anahtarı (firma içinde tekil). Kullanıcı firmalarında boş.
+  importKey    String?
   source       CustomerSource @default(CARI)
   name         String // Firma ünvanı (Excel "Ünvan")
   title        String? // Kullanılmıyor
@@ -1682,6 +1688,8 @@ model Customer {
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedFrom       Customer[]          @relation("CustomerMerge")
 
+  @@unique([tenantId, importKey])
+  @@index([tenantId])
   @@index([name])
   @@index([taxNumber])
   @@index([source])
@@ -2440,6 +2448,9 @@ model ExternalReportActivity {
 /// Excel dosyası saklanmaz; sadece özet ve eklenen/güncellenen firma listesi. TC içermez.
 model CustomerImport {
   id              Int      @id @default(autoincrement())
+  /// Yüklemenin yapıldığı Koqpit firması
+  tenantId        Int
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   fileName        String
   sheetName       String?
   /// Excel'deki satır sayısı (ünvanı boş olanlar dahil)
@@ -3696,7 +3707,7 @@ model Shipment {
 ///   category konunun adı; Eğitimler'i açan herkes görür.
 model TrainingTopic {
   id             Int     @id @default(autoincrement())
-    /// Eğitimin firması: her firma kendi eğitimlerini ekler
+  /// Eğitimin firması: her firma kendi eğitimlerini ekler
   tenantId       Int
   tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   pageHref       String?
@@ -3757,7 +3768,7 @@ enum AnnouncementPriority {
 /// Kokpit duyurusu: yayındayken, okumayan herkese girişte açılır pencerede gösterilir
 model Announcement {
   id          Int                  @id @default(autoincrement())
-    /// Duyurunun firması (yayınlayan silinse de firma bilinsin diye ayrı tutulur)
+  /// Duyurunun firması (yayınlayan silinse de firma bilinsin diye ayrı tutulur)
   tenantId    Int
   tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   title       String
@@ -3778,7 +3789,7 @@ model Announcement {
   /// Metnin üstünde görünen görsel (isteğe bağlı)
   imageStoredName String?
   imageFileName   String?
-  imageSize       Int? 
+  imageSize       Int?
 
   createdBy   User?                    @relation("AnnouncementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   reads       AnnouncementRead[]
