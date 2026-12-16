@@ -100,7 +100,7 @@ services:
     environment:
       NODE_ENV: production
     ports:
-      - "0.0.0.0:8095:3000"
+      - "127.0.0.1:8095:3000"
     depends_on:
       - backend
     networks:
