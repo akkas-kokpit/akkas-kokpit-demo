@@ -1,4 +1,5 @@
 import type { DailyReportService } from "./daily-report.service.js";
+import { forEachTenant } from "../utils/tenant-jobs.js";
 
 /** Kontrol aralığı */
 const CHECK_EVERY_MS = 15 * 60 * 1000;
@@ -34,11 +35,13 @@ export function startLeaveJobs(service: DailyReportService): void {
     running = true;
 
     try {
-      await service.processFinishedLeaves();
-      // 2 günden uzun onay bekleyen taleplerde onaycılara hatırlatma
-      await service.processPendingReminders();
-      // İşe giriş yıldönümünde "yıllık izin hakkınız eklendi" bildirimi
-      await service.processGrantNotices();
+      await forEachTenant("izinler", async () => {
+        await service.processFinishedLeaves();
+        // 2 günden uzun onay bekleyen taleplerde onaycılara hatırlatma
+        await service.processPendingReminders();
+        // İşe giriş yıldönümünde "yıllık izin hakkınız eklendi" bildirimi
+        await service.processGrantNotices();
+      });
     } catch (error) {
       console.error("[izinler] Gün sonu kontrolü yapılamadı:", error);
     } finally {

@@ -1,4 +1,5 @@
 import type { VisitorService } from "./visitor.service.js";
+import { forEachTenant } from "../utils/tenant-jobs.js";
 
 /** Kontrol aralığı: otomatik çıkış en geç bu kadar gecikmeyle yapılır */
 const CHECK_EVERY_MS = 5 * 60 * 1000;
@@ -21,8 +22,10 @@ export function startVisitorJobs(service: VisitorService): void {
         running = true;
 
         try {
-            const closed = await service.autoCheckout();
-            if (closed > 0) console.info(`[ziyaretçi] ${closed} ziyaret otomatik çıkışla kapatıldı.`);
+            await forEachTenant("ziyaretçi", async () => {
+                const closed = await service.autoCheckout();
+                if (closed > 0) console.info(`[ziyaretçi] ${closed} ziyaret otomatik çıkışla kapatıldı.`);
+            });
         } catch (error) {
             console.error("[ziyaretçi] Otomatik çıkış yapılamadı:", error);
         } finally {
