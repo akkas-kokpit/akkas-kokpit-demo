@@ -4,9 +4,9 @@ import { prisma } from "../config/env.js";
 export const TEMPLATE_TENANT_ID = 1;
 
 /**
- * Yeni açılan firmaya şablon firmanın rollerini (Admin, Çalışan, Araç
- * yöneticisi...) izinleriyle birlikte kopyalar. Firmanın admini sonra
- * Yetkilendirme ekranından kendi rollerini düzenler.
+ * Yeni açılan firmaya şablon firmanın Admin ve Çalışan rollerini izinleriyle
+ * birlikte kopyalar. Diğer rolleri (Araç yöneticisi, Satış yöneticisi...)
+ * firmanın admini Yetkilendirme ekranından kendisi açar.
  * Firmada zaten rol varsa hiçbir şey yapmaz. Kopyalanan rol sayısını döner.
  */
 export async function copyTemplateRoles(tenantId: number): Promise<number> {
@@ -16,7 +16,12 @@ export async function copyTemplateRoles(tenantId: number): Promise<number> {
     if (existing > 0) return 0;
 
     const templateRoles = await prisma.role.findMany({
-        where: { tenantId: TEMPLATE_TENANT_ID },
+        // Sadece Admin (sistem rolü) ve Çalışan; diğer rolleri firma kendisi açar.
+        // Çalışan şart: yeni eklenen kişiler bu rolü otomatik alır (default-role.ts).
+        where: {
+            tenantId: TEMPLATE_TENANT_ID,
+            OR: [{ isSystem: true }, { name: "Çalışan" }],
+        },
         select: {
             name: true,
             isSystem: true,
