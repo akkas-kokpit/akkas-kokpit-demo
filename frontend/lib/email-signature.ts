@@ -1,14 +1,16 @@
 /**
- * Akkaş Group e-posta imzası.
+ * Firma e-posta imzası.
  *
- * Kişinin bilgilerinden, şirket standardına uygun HTML imza üretir.
+ * Kişinin bilgilerinden ve firmanın imza ayarlarından (lib/signature-settings.ts)
+ * HTML imza üretir. Yerleşim herkes için aynı; firma adı, telefon, web sitesi,
+ * adres, sosyal medya, renkler, görseller ve gizlilik metni ayarlardan gelir.
+ * Ayarlarda boş bırakılan bölüm imzada görünmez.
+ *
  * Tablo tabanlı ve satır içi stilli: Outlook, Gmail ve telefon uygulamalarında
- * aynı görünür.
- *
- * Görseller (logo, marka şeridi, slogan, ikonlar) mailin içine gömülmez,
- * mail açılınca `assetBaseUrl` adresinden yüklenir. Dosyalar frontend'de
- * `public/imza/` klasöründe durur.
+ * aynı görünür. Görseller mailin içine gömülmez, mail açılınca adresinden yüklenir.
  */
+
+import { signatureImageUrl, type SignatureSettings } from "@/lib/signature-settings";
 
 export type SignaturePerson = {
   /** "Tuba Bulan" yazılsa da soyadı otomatik büyük harfe çevrilir: "Tuba BULAN" */
@@ -25,54 +27,32 @@ export type SignaturePerson = {
 };
 
 export type SignatureOptions = {
-  /** Görsellerin bulunduğu public adres, sonunda / olmadan.
-   *  ör. "https://kokpit.akkasgroup.com/imza" */
+  /** Hazır görsellerin (ikonlar, "asset:" dosyaları) public adresi, sonunda / olmadan */
   assetBaseUrl: string;
+  /** Firmanın imza ayarları; null ise sade imza: ad, unvan ve iletişim */
+  settings: SignatureSettings | null;
   /** İmzanın genişliği (piksel). Varsayılan 640. */
   width?: number;
-  /** En alttaki uzun KVKK / gizlilik metni. Varsayılan: var.
+  /** En alttaki uzun gizlilik metni (ayarlarda varsa). Varsayılan: var.
    *  JPEG standardında bu metin resmin içinde değil, altında yazı olarak durur. */
   includeLegalText?: boolean;
 };
 
-// ---- Şirket sabitleri: değişirse yalnızca burayı düzeltin ----
-const COMPANY = {
-  officePhone: "0 216 450 60 07",
-  website: "www.akkasgroup.com",
-  websiteUrl: "https://www.akkasgroup.com/",
-  address: "Uzunçayır Cad. Akkaş Plaza No:51 Kadıköy-İstanbul",
-  // TODO: KVKK aydınlatma metninin gerçek adresi
-  privacyNoticeUrl: "https://akkasgroup.com/",
-  social: {
-    instagram: "https://www.instagram.com/akkasgroup/",
-    twitter: "https://twitter.com/akkasgroup",
-    facebook: "https://www.facebook.com/akkasgroup/",
-    youtube: "https://www.youtube.com/@akkasgroup",
-  },
-};
+/** Ayarlarda renk girilmemişse */
+const DEFAULT_NAME_COLOR = "#222222";
+const DEFAULT_LINE_COLOR = "#D0D0D0";
 
 const COLORS = {
-  name: "#1F8FA8",
   text: "#333333",
   muted: "#6B6B6B",
-  line: "#4FC3DA",
 };
 
 const FONT = "Calibri, 'Segoe UI', Arial, Helvetica, sans-serif";
 
-const LEGAL_TEXT =
-  "Bu e-posta ve ekleri, e-postada gönderildiği belirtilen kişi/kişilere özel ve gizli olup; " +
-  "6698 sayılı Kişisel Verilerin Korunması Kanunu ve 25 Mayıs 2018 tarihli Avrupa Birliği Genel " +
-  "Veri Koruma Tüzüğü (“GDPR”) kapsamında kişisel veriler içerebilmektedir. Bu e-posta ve " +
-  "eklerinin tarafınıza gönderim amacı ile bağlantılı, sınırlı ve ölçülü olarak kullanılması " +
-  "kanuni bir zorunluluktur. E-postanın içermekte olduğu kişisel veriler, gönderim amacı dışında " +
-  "işlenemez, çoğaltılamaz, arşivlenemez, ilgili kişinin ve şirketimizin onayı olmaksızın üçüncü " +
-  "kişilere aktarılamaz. Kişisel verilerin gönderim amacı gerçekleştiğinde yasal süreler içerisinde " +
-  "tarafınızdan imha edilmesi gerekmektedir. Sizlere aktarılan kişisel verilerin, hukuka aykırı " +
-  "olarak işlenmesinin ve erişilmesinin önlenmesi, ve bunların güvenliğinin sağlanmasına ilişkin " +
-  "sorumluluklarınızın bulunduğunu hatırlatırız. Bu e-postanın muhatabı olmamanıza rağmen size " +
-  "ulaşmış olması halinde e-postayı derhal imha ederek bu durumu gecikmeksizin tarafımıza " +
-  "bildirmenizi rica ederiz.";
+/** Firmanın gizlilik metni (JPEG'in altına yazı olarak da eklenir); yoksa boş */
+export function signatureLegalText(settings: SignatureSettings | null | undefined): string {
+  return settings?.legalText?.trim() ?? "";
+}
 
 // ---- Yardımcılar ----
 
@@ -125,32 +105,49 @@ function telHref(display: string): string {
 
 export function buildEmailSignature(
   person: SignaturePerson,
-  { assetBaseUrl, width = 640, includeLegalText = true }: SignatureOptions,
+  { assetBaseUrl, settings, width = 640, includeLegalText = true }: SignatureOptions,
 ): string {
+  const s = settings;
+  const nameColor = s?.nameColor || DEFAULT_NAME_COLOR;
+  const lineColor = s?.lineColor || DEFAULT_LINE_COLOR;
   const logoWidth = Math.round(width * 0.4);
-  const img = (file: string) => `${assetBaseUrl.replace(/\/$/, "")}/${file}`;
+  const asset = (file: string) => `${assetBaseUrl.replace(/\/$/, "")}/${file}`;
+  const img = (file: string) => esc(signatureImageUrl(file, assetBaseUrl));
+
   const name = esc(formatSignatureName(person.fullName, person.lastName));
-  // T: satırı herkes için aynı: şirket santrali
-  const office = COMPANY.officePhone;
+  // T: satırı herkes için aynı: firmanın santrali (ayarlarda varsa)
+  const office = s?.officePhone?.trim() ?? "";
   const mobile = person.mobile ? formatTrPhone(person.mobile) : "";
   const email = person.email.trim();
+  const websiteUrl = s?.websiteUrl?.trim() || "";
+  const websiteText =
+    s?.website?.trim() || websiteUrl.replace(/^https?:\/\//i, "").replace(/\/$/, "");
 
   const td = `font-family:${FONT};font-size:13px;color:${COLORS.text};line-height:20px;`;
-  const label = `font-family:${FONT};font-size:13px;color:${COLORS.name};width:28px;min-width:28px;white-space:nowrap;padding:0 6px 0 0;vertical-align:top;line-height:20px;`;
+  const label = `font-family:${FONT};font-size:13px;color:${nameColor};width:28px;min-width:28px;white-space:nowrap;padding:0 6px 0 0;vertical-align:top;line-height:20px;`;
   const link = `color:${COLORS.text};text-decoration:none;`;
 
   const row = (lbl: string, content: string) =>
     `<tr><td width="28" style="${label}">${lbl}</td><td style="${td}">${content}</td></tr>`;
 
   const contactRows = [
-    row("T:", `<a href="${telHref(office)}" style="${link}">${esc(office)}</a>`),
+    office ? row("T:", `<a href="${telHref(office)}" style="${link}">${esc(office)}</a>`) : "",
     mobile ? row("M:", `<a href="${telHref(mobile)}" style="${link}">${esc(mobile)}</a>`) : "",
     row("@:", `<a href="mailto:${esc(email)}" style="${link}">${esc(email)}</a>`),
-    row("W:", `<a href="${COMPANY.websiteUrl}" style="${link}">${COMPANY.website}</a>`),
-    row(
-      `<img src="${img("konum.png")}" width="12" height="18" alt="" style="display:block;border:0;">`,
-      `<span style="white-space:nowrap;">${esc(COMPANY.address)}</span>`,
-    ),
+    websiteText
+      ? row(
+          "W:",
+          websiteUrl
+            ? `<a href="${esc(websiteUrl)}" style="${link}">${esc(websiteText)}</a>`
+            : esc(websiteText),
+        )
+      : "",
+    s?.address
+      ? row(
+          `<img src="${asset("konum.png")}" width="12" height="18" alt="" style="display:block;border:0;">`,
+          `<span style="white-space:nowrap;">${esc(s.address)}</span>`,
+        )
+      : "",
   ].join("");
 
   const titles = [person.titleTr, person.titleEn]
@@ -158,25 +155,87 @@ export function buildEmailSignature(
     .map((t) => esc(t.trim()))
     .join("<br>");
 
-  const icon = (file: string, href: string, alt: string) =>
-    `<a href="${href}" style="text-decoration:none;"><img src="${img(file)}" width="22" height="22" alt="${alt}" style="display:inline-block;border:0;vertical-align:middle;"></a>`;
+  // Sosyal medya: yalnız adresi girilen ikonlar; yanlarında firma adı ve kullanıcı adı
+  const iconCell = (file: string, href: string | null | undefined, alt: string, padding: string) =>
+    href
+      ? `<td style="padding:${padding};"><a href="${esc(href)}" style="text-decoration:none;"><img src="${asset(file)}" width="22" height="22" alt="${alt}" style="display:inline-block;border:0;vertical-align:middle;"></a></td>`
+      : "";
+  const textCell = (text: string | null | undefined, padding: string) =>
+    text
+      ? `<td style="font-family:${FONT};font-size:13px;font-weight:bold;color:${COLORS.text};white-space:nowrap;padding:${padding};">${esc(text)}</td>`
+      : "";
+  const socialRows = [
+    iconCell("instagram.png", s?.instagramUrl, "Instagram", "0 4px 6px 0") +
+      iconCell("twitter.png", s?.twitterUrl, "Twitter", "0 8px 6px 0") +
+      textCell(s?.companyName, "0 0 6px 0"),
+    iconCell("facebook.png", s?.facebookUrl, "Facebook", "0 4px 0 0") +
+      iconCell("youtube.png", s?.youtubeUrl, "YouTube", "0 8px 0 0") +
+      textCell(s?.socialHandle, "0"),
+  ]
+    .filter(Boolean)
+    .map((cells) => `<tr>${cells}</tr>`)
+    .join("");
+  const social = socialRows
+    ? `<table cellpadding="0" cellspacing="0" border="0" role="presentation">${socialRows}</table>`
+    : "";
 
-  const social = `
-    <table cellpadding="0" cellspacing="0" border="0" role="presentation">
-      <tr>
-        <td style="padding:0 4px 6px 0;">${icon("instagram.png", COMPANY.social.instagram, "Instagram")}</td>
-        <td style="padding:0 8px 6px 0;">${icon("twitter.png", COMPANY.social.twitter, "Twitter")}</td>
-        <td style="font-family:${FONT};font-size:13px;font-weight:bold;color:${COLORS.text};white-space:nowrap;padding:0 0 6px 0;">Akkaş Group</td>
-      </tr>
-      <tr>
-        <td style="padding:0 4px 0 0;">${icon("facebook.png", COMPANY.social.facebook, "Facebook")}</td>
-        <td style="padding:0 8px 0 0;">${icon("youtube.png", COMPANY.social.youtube, "YouTube")}</td>
-        <td style="font-family:${FONT};font-size:13px;font-weight:bold;color:${COLORS.text};white-space:nowrap;">akkasgroup</td>
-      </tr>
-    </table>`;
+  // Sağdaki logo (varsa); tıklanınca web sitesi açılır
+  const logoImg = s?.logoFile
+    ? `<img src="${img(s.logoFile)}" width="${logoWidth}" alt="${esc(s.logoAlt ?? "")}" style="display:block;border:0;width:${logoWidth}px;height:auto;">`
+    : "";
+  const logo = logoImg && websiteUrl ? `<a href="${esc(websiteUrl)}">${logoImg}</a>` : logoImg;
+  const cols = logo ? 2 : 1;
 
-  // Yerleşim standarttaki gibi: solda ad/unvan, onun sağında sosyal medya;
-  // iletişim satırları ikisinin altından uzanır; logo en sağda.
+  // Alttaki geniş görseller (varsa)
+  const wideImage = (file: string | null | undefined, alt: string | null | undefined, top: string) => {
+    if (!file) return "";
+    const image = `<img src="${img(file)}" width="${width}" alt="${esc(alt ?? "")}" style="display:block;border:0;width:${width}px;max-width:100%;height:auto;">`;
+    return `
+  <tr>
+    <td colspan="${cols}" style="padding-top:${top};">${websiteUrl ? `<a href="${esc(websiteUrl)}">${image}</a>` : image}</td>
+  </tr>`;
+  };
+  const brands = wideImage(s?.brandsFile, s?.brandsAlt, "0");
+  const slogan = wideImage(s?.sloganFile, s?.sloganAlt, "6px");
+
+  const privacy = s?.privacyNoticeUrl
+    ? `
+  <tr>
+    <td colspan="${cols}" style="font-family:${FONT};font-size:11px;font-style:italic;color:${COLORS.text};line-height:15px;padding-top:10px;">
+      “Kişisel verilerinizin hukuka uygun olarak işlenmesine ve korunmasına özen gösteriyoruz.<br>
+      Detaylı aydınlatma metnine <a href="${esc(s.privacyNoticeUrl)}" style="color:${nameColor};">buradan</a> ulaşabilirsiniz.”
+    </td>
+  </tr>`
+    : "";
+
+  const footerLink = websiteUrl
+    ? `
+  <tr>
+    <td colspan="${cols}" style="font-family:${FONT};font-size:12px;padding-top:8px;">
+      <a href="${esc(websiteUrl)}" style="color:${nameColor};">${esc(websiteUrl)}</a>
+    </td>
+  </tr>`
+    : "";
+
+  const legalText = includeLegalText ? signatureLegalText(s) : "";
+  const legal = legalText
+    ? `
+  <tr>
+    <td colspan="${cols}" style="font-family:${FONT};font-size:9px;color:#8A8A8A;line-height:12px;padding-top:12px;text-align:justify;">
+      ${esc(legalText)}
+    </td>
+  </tr>`
+    : "";
+
+  const below = brands + slogan + privacy + footerLink + legal;
+  // Ayırıcı çizgi yalnız altında bir şey varsa
+  const line = below
+    ? `
+  <tr><td colspan="${cols}" style="padding:10px 0 8px 0;"><div style="height:3px;line-height:3px;font-size:0;background:${lineColor};">&nbsp;</div></td></tr>`
+    : "";
+
+  // Yerleşim: solda ad/unvan, onun sağında sosyal medya; iletişim satırları
+  // ikisinin altından uzanır; logo en sağda; görseller ve metinler en altta.
   return `
 <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="${width}" style="width:${width}px;max-width:100%;border-collapse:collapse;font-family:${FONT};background:#ffffff;">
   <tr>
@@ -184,10 +243,10 @@ export function buildEmailSignature(
       <table cellpadding="0" cellspacing="0" border="0" role="presentation" width="100%" style="border-collapse:collapse;">
         <tr>
           <td style="vertical-align:top;">
-            <div style="font-family:${FONT};font-size:20px;font-weight:bold;color:${COLORS.name};line-height:26px;white-space:nowrap;">${name}</div>
+            <div style="font-family:${FONT};font-size:20px;font-weight:bold;color:${nameColor};line-height:26px;white-space:nowrap;">${name}</div>
             ${titles ? `<div style="font-family:${FONT};font-size:12px;color:${COLORS.muted};line-height:17px;padding-top:2px;">${titles}</div>` : ""}
           </td>
-          <td style="vertical-align:top;text-align:left;padding-left:12px;">${social}</td>
+          ${social ? `<td style="vertical-align:top;text-align:left;padding-left:12px;">${social}</td>` : ""}
         </tr>
         <tr>
           <td colspan="2" style="padding-top:20px;">
@@ -195,38 +254,9 @@ export function buildEmailSignature(
           </td>
         </tr>
       </table>
-    </td>
-    <td width="${logoWidth}" style="vertical-align:middle;width:${logoWidth}px;">
-      <a href="${COMPANY.websiteUrl}"><img src="${img("logo.png")}" width="${logoWidth}" alt="Akkaş Group - 27. yıl" style="display:block;border:0;width:${logoWidth}px;height:auto;"></a>
-    </td>
-  </tr>
-  <tr><td colspan="2" style="padding:10px 0 8px 0;"><div style="height:3px;line-height:3px;font-size:0;background:${COLORS.line};">&nbsp;</div></td></tr>
-  <tr>
-    <td colspan="2">
-      <a href="${COMPANY.websiteUrl}"><img src="${img("markalar.png")}" width="${width}" alt="Aker Patent, Akkaş OSGB, AYA, Erkan Akkaş Danışmanlık, Akkaş STS, Akkaş Akademi, Akkaş KVK, Akkaş Teknoloji, Akkaş Karbon" style="display:block;border:0;width:${width}px;max-width:100%;height:auto;"></a>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" style="padding-top:6px;">
-      <img src="${img("slogan.png")}" width="${width}" alt="27 yıldır A'dan Z'ye Danışmanlık..." style="display:block;border:0;width:${width}px;max-width:100%;height:auto;">
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" style="font-family:${FONT};font-size:11px;font-style:italic;color:${COLORS.text};line-height:15px;padding-top:10px;">
-      “Kişisel verilerinizin hukuka uygun olarak işlenmesine ve korunmasına özen gösteriyoruz.<br>
-      Detaylı aydınlatma metnine <a href="${COMPANY.privacyNoticeUrl}" style="color:${COLORS.name};">buradan</a> ulaşabilirsiniz.”
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" style="font-family:${FONT};font-size:12px;padding-top:8px;">
-      <a href="${COMPANY.websiteUrl}" style="color:${COLORS.name};">http://akkasgroup.com/</a>
-    </td>
-  </tr>${includeLegalText ? `
-  <tr>
-    <td colspan="2" style="font-family:${FONT};font-size:9px;color:#8A8A8A;line-height:12px;padding-top:12px;text-align:justify;">
-      ${esc(LEGAL_TEXT)}
-    </td>
-  </tr>` : ""}
+    </td>${logo ? `
+    <td width="${logoWidth}" style="vertical-align:middle;width:${logoWidth}px;">${logo}</td>` : ""}
+  </tr>${line}${below}
 </table>`.trim();
 }
 
@@ -322,9 +352,11 @@ const JPEG_PADDING = 16;
 export function buildSignatureForJpeg(
   person: SignaturePerson,
   assetBaseUrl: string,
+  settings: SignatureSettings | null,
 ): string {
   return buildEmailSignature(person, {
     assetBaseUrl,
+    settings,
     width: SIGNATURE_JPEG_WIDTH - JPEG_PADDING * 2,
     includeLegalText: false,
   });
@@ -410,9 +442,6 @@ export function downloadDataUrl(dataUrl: string, fileName: string): void {
 export async function downloadSignatureJpeg(html: string, personName: string): Promise<void> {
   downloadDataUrl(await renderSignatureJpeg(html), signatureJpegFileName(personName));
 }
-
-/** JPEG'in altına yazı olarak eklenen KVKK / gizlilik metni. */
-export const SIGNATURE_LEGAL_TEXT = LEGAL_TEXT;
 
 /** Düz metin kopyalama (http'de de çalışır). */
 export async function copyPlainText(text: string): Promise<void> {

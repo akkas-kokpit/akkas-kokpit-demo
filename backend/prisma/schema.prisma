@@ -839,6 +839,8 @@ model Tenant {
 
   customers       Customer[]
   customerImports CustomerImport[]
+
+  signatureSettings SignatureSettings?
 }
 
 /// Firmanın açık modülleri
@@ -4014,4 +4016,48 @@ model SwitchboardCall {
   @@index([employeeId, calledAt])
   @@index([outcome, callbackAt])
   @@index([customerId])
+}
+
+// ============================================================
+// Mail imzası: firma başına imza ayarları. Yerleşim herkes için aynı,
+// içerik firmadan gelir. Boş bırakılan alan imzada görünmez.
+// İmzayı üreten kod: frontend/lib/email-signature.ts
+// ============================================================
+
+model SignatureSettings {
+  tenantId         Int      @id
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// İmzada sosyal medya ikonlarının yanındaki firma adı, ör. "Akkaş Group"
+  companyName      String?
+  /// Sosyal medya kullanıcı adı, ör. "akkasgroup"
+  socialHandle     String?
+  /// Herkesin imzasındaki "T:" satırı (santral)
+  officePhone      String?
+  /// Ekranda görünen web adresi, ör. "www.akkasgroup.com"
+  website          String?
+  /// Tıklanınca açılan adres, ör. "https://www.akkasgroup.com/"
+  websiteUrl       String?
+  address          String?
+  /// KVKK aydınlatma metninin adresi; boşsa KVKK cümlesi görünmez
+  privacyNoticeUrl String?
+  instagramUrl     String?
+  twitterUrl       String?
+  facebookUrl      String?
+  youtubeUrl       String?
+  /// Ad ve etiket rengi (#RRGGBB); boşsa varsayılan
+  nameColor        String?
+  /// Ayırıcı çizgi rengi (#RRGGBB); boşsa varsayılan
+  lineColor        String?
+  /// En alttaki uzun gizlilik metni; boşsa görünmez
+  legalText        String?  @db.Text
+  /// Görseller. "asset:logo.png" = frontend public/imza içindeki hazır dosya,
+  /// diğerleri yüklenen dosyanın sunucudaki adı.
+  logoFile         String?
+  logoAlt          String?
+  brandsFile       String?
+  brandsAlt        String?
+  sloganFile       String?
+  sloganAlt        String?
+  updatedById      Int?
+  updatedAt        DateTime @updatedAt
 }

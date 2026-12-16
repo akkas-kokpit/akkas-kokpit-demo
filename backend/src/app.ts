@@ -40,6 +40,7 @@ import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { osgbReportActivityRouter } from "./routes/osgb-report-activity.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
+import { signatureSettingsRouter } from "./routes/signature-settings.routes.js";
 
 export const app = express();
 
@@ -125,6 +126,8 @@ app.use("/api/trainings", trainingRouter);
 // Duyurular
 app.use("/api/announcements", announcementRouter);
 app.use("/api/chat", chatRouter);
+// Mail imzası ayarları (firma başına)
+app.use("/api/signature-settings", signatureSettingsRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

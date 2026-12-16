@@ -40,10 +40,11 @@ import {
     copyPlainText,
     downloadDataUrl,
     renderSignatureJpeg,
-    SIGNATURE_LEGAL_TEXT,
     signatureAssetBaseUrl,
+    signatureLegalText,
     signatureJpegFileName,
 } from "@/lib/email-signature";
+import { fetchSignatureSettings } from "@/lib/signature-settings";
 import {
     fetchAllSignatures,
     signatureMissingFields,
@@ -621,6 +622,7 @@ function PreviewCard({
                         email: person.email,
                     },
                     signatureAssetBaseUrl(),
+                    await fetchSignatureSettings(),
                 ),
             );
             const value = { imageUrl, fileName: signatureJpegFileName(person.fullName) };
@@ -642,7 +644,7 @@ function PreviewCard({
 
     async function onCopy() {
         try {
-            await copyPlainText(SIGNATURE_LEGAL_TEXT);
+            await copyPlainText(signatureLegalText(await fetchSignatureSettings()));
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
