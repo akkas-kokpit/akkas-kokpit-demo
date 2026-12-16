@@ -4,6 +4,8 @@ import { PdksRepository } from "../repositories/pdks.repository.js";
 
 import { prisma } from "../config/env.js";
 import { activeAreas } from "./pdks-locations.service.js";
+import { requireTenantId } from "../utils/tenant-context.js";
+import { TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
 import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
@@ -127,7 +129,7 @@ export function resolveShift(source: PdksShiftSource): PdksShift {
     (startMinutes !== null && endMinutes !== null
       ? endMinutes - startMinutes - scheduledBreakMinutesBetween(startMinutes, endMinutes)
       : DEFAULT_WORKDAY_END - DEFAULT_WORKDAY_START -
-        scheduledBreakMinutesBetween(DEFAULT_WORKDAY_START, DEFAULT_WORKDAY_END));
+      scheduledBreakMinutesBetween(DEFAULT_WORKDAY_START, DEFAULT_WORKDAY_END));
 
   return {
     name: source?.shiftName ?? null,
@@ -318,7 +320,7 @@ function getPresence(
 export class PdksService {
   constructor(
     private readonly repository: PdksRepository,
-  ) {}
+  ) { }
 
   private overtimeRequired() {
     return new AppError("Günlük mesai tamamlandı. Devam etmek için ek mesai onayı gerekli.", {
@@ -512,9 +514,16 @@ export class PdksService {
       });
     }
 
-    // QR kodları sabit (sunucu .env); geçerli konumlar Hesap Yönetimi > QR Lokasyonları'ndan
-    const companyCode = process.env.PDKS_QR_CODE?.trim();
-    const exitCode = process.env.PDKS_QR_OUT_CODE?.trim();
+    // QR kodları firmaya özel (npm run tenant -- qr); Demo firmasında kod girilmemişse
+    // sunucu .env'deki kodlar geçerli. Geçerli konumlar Hesap Yönetimi > QR Lokasyonları'ndan
+    const tenantId = requireTenantId();
+    const tenantCodes = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { pdksQrInCode: true, pdksQrOutCode: true },
+    });
+    const useEnvCodes = tenantId === TEMPLATE_TENANT_ID && !tenantCodes?.pdksQrInCode;
+    const companyCode = (useEnvCodes ? process.env.PDKS_QR_CODE : tenantCodes?.pdksQrInCode)?.trim();
+    const exitCode = (useEnvCodes ? process.env.PDKS_QR_OUT_CODE : tenantCodes?.pdksQrOutCode)?.trim();
     const { areas } = await activeAreas();
 
     if (!companyCode || !exitCode || companyCode === exitCode || areas.length === 0) {
@@ -557,8 +566,8 @@ export class PdksService {
       const a =
         Math.sin(latitudeDifference / 2) ** 2 +
         Math.cos(radians(targetLatitude)) *
-          Math.cos(radians(latitude)) *
-          Math.sin(longitudeDifference / 2) ** 2;
+        Math.cos(radians(latitude)) *
+        Math.sin(longitudeDifference / 2) ** 2;
       return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, a)));
     };
 
@@ -584,18 +593,18 @@ export class PdksService {
       }
 
       if (action === "CLOCK_IN" && active) {
-  throw new AppError("Zaten aktif bir mesainiz var.", {
-    statusCode: 409,
-    code: "PDKS_ALREADY_ACTIVE",
-  });
-}
+        throw new AppError("Zaten aktif bir mesainiz var.", {
+          statusCode: 409,
+          code: "PDKS_ALREADY_ACTIVE",
+        });
+      }
 
-if (action === "CLOCK_OUT" && !active) {
-  throw new AppError("Çıkış için aktif mesai bulunamadı.", {
-    statusCode: 409,
-    code: "PDKS_NO_ACTIVE_SESSION",
-  });
-}
+      if (action === "CLOCK_OUT" && !active) {
+        throw new AppError("Çıkış için aktif mesai bulunamadı.", {
+          statusCode: 409,
+          code: "PDKS_NO_ACTIVE_SESSION",
+        });
+      }
 
       const now = new Date();
       const cutoff = active && this.sessionCutoff(active, now);
@@ -662,7 +671,7 @@ if (action === "CLOCK_OUT" && !active) {
       const session = await this.repository.findActiveSession(userId, tx);
       if (session && this.sessionCutoff(session, new Date())) throw this.workdayClosed();
       if (!session || session.id !== sessionId || !session.isRemote ||
-          getLastEvent(session)?.type === "BREAK_START") {
+        getLastEvent(session)?.type === "BREAK_START") {
         throw new AppError("Teyit için aktif uzaktan mesai bulunamadı.", {
           statusCode: 409,
           code: "PDKS_PRESENCE_SESSION_CHANGED",
@@ -1121,16 +1130,16 @@ if (action === "CLOCK_OUT" && !active) {
         const kind = offDay
           ? worked ? "EXTRA" : "OFF"
           : fullLeave && !worked ? "LEAVE"
-          : !worked ? date === today ? "NOT_STARTED" : "ABSENT"
-          : netSeconds >= targetSeconds ? "COMPLETE"
-          : date === today && active ? "IN_PROGRESS"
-          : "INCOMPLETE";
+            : !worked ? date === today ? "NOT_STARTED" : "ABSENT"
+              : netSeconds >= targetSeconds ? "COMPLETE"
+                : date === today && active ? "IN_PROGRESS"
+                  : "INCOMPLETE";
 
         const leaveText = dayLeaves.map(({ period, startTime, endTime }) =>
           period === "FULL_DAY" ? "Tam gün izin"
             : period === "MORNING" ? "Öğleden önce izin"
-            : period === "AFTERNOON" ? "Öğleden sonra izin"
-            : `Saatlik izin ${startTime ?? ""}–${endTime ?? ""}`).join(", ");
+              : period === "AFTERNOON" ? "Öğleden sonra izin"
+                : `Saatlik izin ${startTime ?? ""}–${endTime ?? ""}`).join(", ");
 
         days[date] = {
           kind,
@@ -1282,7 +1291,7 @@ if (action === "CLOCK_OUT" && !active) {
       for (const session of userSessions) {
         const requestedAt = session.presenceRequestedAt;
         if (!session.isRemote || !requestedAt || requestedAt < start ||
-            requestedAt >= end || requestedAt > calculationEnd) continue;
+          requestedAt >= end || requestedAt > calculationEnd) continue;
 
         const cutoff = new Date(Math.min(
           calculationEnd.getTime(),
@@ -1338,7 +1347,7 @@ if (action === "CLOCK_OUT" && !active) {
         userId: employee.id,
         firstName: employee.firstName,
         lastName: employee.lastName,
-        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")),        status,
+        departments: [...new Set([...employee.teamMemberships.map(({ team }) => team.name), ...employee.managedTeams.map(({ name }) => name)])].sort((a, b) => a.localeCompare(b, "tr")), status,
         firstClockIn: firstSession?.startedAt ?? null,
         lastClockOut: activeSession
           ? null

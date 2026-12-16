@@ -811,6 +811,12 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// ÇSYS giriş / çıkış QR kodlarının içindeki yazı (firmaya özel).
+  /// Boşsa: Demo firması sunucu .env'deki PDKS_QR_CODE / PDKS_QR_OUT_CODE'u kullanır,
+  /// diğer firmalarda QR ile giriş kapalıdır.
+  pdksQrInCode  String? @unique
+  pdksQrOutCode String? @unique
+
   modules TenantModule[]
   users   User[]
   roles   Role[]
@@ -3773,7 +3779,7 @@ model Announcement {
   imageStoredName String?
   imageFileName   String?
   imageSize       Int? 
-  
+
   createdBy   User?                    @relation("AnnouncementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   reads       AnnouncementRead[]
   attachments AnnouncementAttachment[]

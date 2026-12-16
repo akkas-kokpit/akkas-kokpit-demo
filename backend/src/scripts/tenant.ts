@@ -7,9 +7,12 @@
  *   npm run tenant -- set-modules <kısa-ad> <modül,modül,...|hepsi|hicbiri>
  *   npm run tenant -- deactivate <kısa-ad>
  *   npm run tenant -- activate <kısa-ad>
+ *   npm run tenant -- qr <kısa-ad> [--yenile]
  *
  * Firmanın ilk yöneticisi: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN <kısa-ad>
  */
+import { randomBytes } from "node:crypto";
+
 import { prisma } from "../config/env.js";
 import {
     isTenantModuleCode,
@@ -17,7 +20,7 @@ import {
     TENANT_MODULES,
     type TenantModuleCode,
 } from "../constants/tenant-modules.js";
-import { copyTemplateRoles } from "../utils/tenant-roles.js";
+import { copyTemplateRoles, TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
 
 const USAGE = `Kullanım:
   npm run tenant -- list
@@ -25,7 +28,13 @@ const USAGE = `Kullanım:
   npm run tenant -- create <kısa-ad> "<Firma adı>" <modül,modül,...|hepsi>
   npm run tenant -- set-modules <kısa-ad> <modül,modül,...|hepsi|hicbiri>
   npm run tenant -- deactivate <kısa-ad>
-  npm run tenant -- activate <kısa-ad>`;
+  npm run tenant -- activate <kısa-ad>
+  npm run tenant -- qr <kısa-ad> [--yenile]`;
+
+/** ÇSYS QR kodunun içindeki yazı: tahmin edilemez, firmaya özel */
+function newQrCode(slug: string, kind: "giris" | "cikis"): string {
+    return `koqpit-${slug}-${kind}-${randomBytes(12).toString("base64url")}`;
+}
 
 /** Kısa ad: küçük harf, rakam ve tire (ör. loris, demo-a) */
 function parseSlug(raw: string | undefined): string {
@@ -105,6 +114,8 @@ async function create(args: string[]) {
             slug,
             name,
             modules: { create: modules.map((moduleCode) => ({ moduleCode })) },
+            pdksQrInCode: newQrCode(slug, "giris"),
+            pdksQrOutCode: newQrCode(slug, "cikis"),
         },
     });
 
@@ -115,6 +126,38 @@ async function create(args: string[]) {
     console.log(`Roller: ${roleCount} rol Demo firmasından kopyalandı`);
     console.log(`Modüller: ${modules.join(", ") || "(modül yok)"}`);
     console.log(`İlk yönetici: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN ${tenant.slug}`);
+    console.log(`ÇSYS QR kodları: npm run tenant -- qr ${tenant.slug}`);
+}
+
+/** Firmanın ÇSYS QR kodlarını gösterir; --yenile ile yenilerini üretir (eski basılı QR'lar geçersiz olur) */
+async function qr(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    let codes = await prisma.tenant.findUniqueOrThrow({
+        where: { id: tenant.id },
+        select: { pdksQrInCode: true, pdksQrOutCode: true },
+    });
+
+    const renew = args.includes("--yenile");
+    // Demo firması kod girilmemişse sunucu .env'deki kodları kullanır; istenmedikçe değiştirilmez
+    if (!renew && tenant.id === TEMPLATE_TENANT_ID && !codes.pdksQrInCode) {
+        console.log(`${tenant.name}: sunucu .env'deki PDKS_QR_CODE / PDKS_QR_OUT_CODE kullanılıyor.`);
+        console.log("Firmaya özel kod üretmek için: npm run tenant -- qr demo --yenile");
+        return;
+    }
+
+    if (renew || !codes.pdksQrInCode || !codes.pdksQrOutCode) {
+        codes = await prisma.tenant.update({
+            where: { id: tenant.id },
+            data: { pdksQrInCode: newQrCode(slug, "giris"), pdksQrOutCode: newQrCode(slug, "cikis") },
+            select: { pdksQrInCode: true, pdksQrOutCode: true },
+        });
+        console.log("Yeni QR kodları üretildi. Eski basılı QR'lar artık geçersiz.");
+    }
+
+    console.log(`${tenant.name} · ÇSYS QR kodları (bu yazıları QR'a çevirip basın):`);
+    console.log(`  Giriş: ${codes.pdksQrInCode}`);
+    console.log(`  Çıkış: ${codes.pdksQrOutCode}`);
 }
 
 async function setModules(args: string[]) {
@@ -169,6 +212,8 @@ async function main() {
             return setActive(args, false);
         case "activate":
             return setActive(args, true);
+        case "qr":
+            return qr(args);
         default:
             throw new Error(USAGE);
     }
