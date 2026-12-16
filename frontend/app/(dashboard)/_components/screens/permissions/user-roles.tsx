@@ -24,14 +24,11 @@ import { cn } from "@/lib/utils";
 
 import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 import {
-  ALL_PERMISSIONS,
-  groupedPermissions,
+  visibleGroups,
+  visiblePermissionCount,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
 import { BASE_PERMISSIONS, type Permission } from "../../../_lib/permissions";
-
-/** İzinler Roller sekmesindeki gibi başlıklar altında, aynı sırayla görünür */
-const GROUPS = groupedPermissions();
 
 function toSearchText(value: string) {
   return value.toLocaleLowerCase("tr-TR").replace(/\s+/g, "");
@@ -232,32 +229,32 @@ export function UserRoles({
           showDetail ? "flex" : "hidden",
         )}
       >
-      {/* Dar ekranda listeye dönüş */}
-      <button
-        type="button"
-        onClick={() => setShowDetail(false)}
-        className="inline-flex h-9 w-fit items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium lg:hidden"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        Kişiler
-      </button>
-      {selected ? (
-        <PersonAccess
-          key={selected.id}
-          person={selected}
-          roles={roles}
-          isSelf={selected.id === currentUserId}
-          iAmAdmin={iAmAdmin}
-          onSaved={onPersonUpdated}
-          onEditRoles={onEditRoles}
-          showToast={showToast}
-          onDirtyChange={setIsDirty}
-        />
-      ) : (
-        <section className="flex min-h-[200px] min-w-0 items-center justify-center rounded-xl lg:flex-[3_1_420px] border border-border bg-card px-5 text-sm text-muted-foreground">
-          Soldan bir kişi seç.
-        </section>
-      )}
+        {/* Dar ekranda listeye dönüş */}
+        <button
+          type="button"
+          onClick={() => setShowDetail(false)}
+          className="inline-flex h-9 w-fit items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium lg:hidden"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          Kişiler
+        </button>
+        {selected ? (
+          <PersonAccess
+            key={selected.id}
+            person={selected}
+            roles={roles}
+            isSelf={selected.id === currentUserId}
+            iAmAdmin={iAmAdmin}
+            onSaved={onPersonUpdated}
+            onEditRoles={onEditRoles}
+            showToast={showToast}
+            onDirtyChange={setIsDirty}
+          />
+        ) : (
+          <section className="flex min-h-[200px] min-w-0 items-center justify-center rounded-xl lg:flex-[3_1_420px] border border-border bg-card px-5 text-sm text-muted-foreground">
+            Soldan bir kişi seç.
+          </section>
+        )}
       </div>
     </div>
   );
@@ -493,14 +490,14 @@ function PersonAccess({
         {/* İzinler */}
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4 pb-1">
           <h3 className="text-xs font-semibold text-muted-foreground">
-            İzinleri · {granted.size} / {ALL_PERMISSIONS.length}
+            İzinleri · {granted.size} / {visiblePermissionCount()}
           </h3>
           <span className="text-xs text-subtle">
             Rolden gelmeyen bir izni bu kişiye özel açabilirsin
           </span>
         </div>
         <div className="px-5 pb-4">
-          {GROUPS.map((group) => (
+          {visibleGroups().map((group) => (
             <fieldset key={group.title} className="border-0 p-0">
               <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
                 {group.title}

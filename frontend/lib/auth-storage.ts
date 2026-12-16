@@ -29,6 +29,8 @@ export interface AuthUser {
     name: string;
     /** Firmada açık modüllerin kodları */
     modules: string[];
+    /** Firmanın açık modüllerine göre verilebilecek yetkiler (eski oturumlarda olmayabilir) */
+    allowedPermissions?: string[];
   };
 }
 const SESSION_KEY = "kokpit-session";

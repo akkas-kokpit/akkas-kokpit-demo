@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Search } from "lucide-react";
+  Info, Check, FileSpreadsheet, Loader2, Lock, Pencil, Search
+} from "lucide-react";
 
 import type { ToastInput } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
-  groupedPermissions,
+  visibleGroups,
   pagesForPermission,
   PERMISSION_CATALOG,
   type CatalogGroup,
@@ -32,8 +33,6 @@ import {
   BASE_PERMISSIONS,
   type Permission,
 } from "../../../_lib/permissions";
-
-const GROUPS = groupedPermissions();
 
 type Mode = "roles" | "people";
 
@@ -368,7 +367,7 @@ export function PermissionMatrix({
               className="h-full max-w-[180px] bg-transparent text-sm outline-none"
             >
               <option value="all">Hepsi</option>
-              {GROUPS.map((group) => (
+              {visibleGroups().map((group) => (
                 <option key={group.title} value={group.title}>
                   {group.title}
                 </option>
@@ -890,34 +889,34 @@ export function PermissionMatrix({
                       )}
                     >
                       <span className="flex items-center">
-                      <button
-                        type="button"
-                        aria-pressed={pinned}
-                        onClick={() => setPinnedId(pinned ? null : person.id)}
-                        title={pinned ? "İşareti kaldır" : "Bu satırı işaretle"}
-                        className="flex h-6 min-w-0 flex-1 items-baseline gap-1.5 pr-1 pl-2.5 text-left"
-                      >
-                        <span
-                          className={cn(
-                            "shrink-0 truncate text-xs font-medium",
-                            !person.isActive && "text-muted-foreground",
-                          )}
+                        <button
+                          type="button"
+                          aria-pressed={pinned}
+                          onClick={() => setPinnedId(pinned ? null : person.id)}
+                          title={pinned ? "İşareti kaldır" : "Bu satırı işaretle"}
+                          className="flex h-6 min-w-0 flex-1 items-baseline gap-1.5 pr-1 pl-2.5 text-left"
                         >
-                          {fullName(person)}
-                        </span>
-                        <span className="min-w-0 truncate text-[10px] text-subtle">
-                          {person.isActive ? roleNames(person, roles) : "Pasif"}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditPerson(person.id)}
-                        aria-label={`${fullName(person)}: rollerini değiştir`}
-                        title="Rollerini ve kişiye özel izinlerini değiştir"
-                        className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
-                      >
-                        <Pencil className="size-3.5" aria-hidden />
-                      </button>
+                          <span
+                            className={cn(
+                              "shrink-0 truncate text-xs font-medium",
+                              !person.isActive && "text-muted-foreground",
+                            )}
+                          >
+                            {fullName(person)}
+                          </span>
+                          <span className="min-w-0 truncate text-[10px] text-subtle">
+                            {person.isActive ? roleNames(person, roles) : "Pasif"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditPerson(person.id)}
+                          aria-label={`${fullName(person)}: rollerini değiştir`}
+                          title="Rollerini ve kişiye özel izinlerini değiştir"
+                          className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:bg-card hover:text-foreground focus-visible:opacity-100"
+                        >
+                          <Pencil className="size-3.5" aria-hidden />
+                        </button>
                       </span>
                     </th>
                     {groups.map((group) =>
@@ -1097,8 +1096,8 @@ function normalize(text: string): string {
 
 function filterGroups(query: string): CatalogGroup[] {
   const q = normalize(query);
-  if (!q) return GROUPS;
-  return GROUPS.map((group) => ({
+  if (!q) return visibleGroups();
+  return visibleGroups().map((group) => ({
     ...group,
     permissions: group.permissions.filter((permission) => {
       const info = PERMISSION_CATALOG[permission];
@@ -1204,7 +1203,7 @@ async function downloadMatrixExcel(
       cell.border = border;
     });
 
-    for (const group of GROUPS) {
+    for (const group of visibleGroups()) {
       const groupRow = sheet.addRow([group.title]);
       sheet.mergeCells(groupRow.number, 1, groupRow.number, roles.length + 3);
       groupRow.getCell(1).fill = fill(GROUP);
@@ -1213,7 +1212,7 @@ async function downloadMatrixExcel(
       for (const permission of group.permissions) {
         const values = roles.map((role) =>
           (!role.isSystem && BASE_PERMISSIONS.includes(permission)) ||
-          role.permissions.includes(permission)
+            role.permissions.includes(permission)
             ? "✓"
             : "",
         );
@@ -1241,8 +1240,8 @@ async function downloadMatrixExcel(
     const activePeople = people
       .filter((p) => p.isActive)
       .sort((a, b) => fullName(a).localeCompare(fullName(b), "tr"));
-    const permissions = GROUPS.flatMap((g) => g.permissions);
-    const lastOfGroup = new Set(GROUPS.map((g) => g.permissions[g.permissions.length - 1]));
+    const permissions = visibleGroups().flatMap((g) => g.permissions);
+    const lastOfGroup = new Set(visibleGroups().map((g) => g.permissions[g.permissions.length - 1]));
 
     const sheet = workbook.addWorksheet("Kişiler", {
       views: [{ state: "frozen", xSplit: 2, ySplit: 2 }],
@@ -1253,7 +1252,7 @@ async function downloadMatrixExcel(
     // 1. satır: grup başlıkları (birleştirilmiş)
     const groupRow = sheet.addRow(["", "", ...permissions.map(() => "")]);
     let col = 3;
-    for (const group of GROUPS) {
+    for (const group of visibleGroups()) {
       const from = col;
       const to = col + group.permissions.length - 1;
       groupRow.getCell(from).value = group.title;

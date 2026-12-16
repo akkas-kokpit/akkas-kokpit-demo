@@ -2,6 +2,7 @@ import type { User } from "../generated/prisma/client.js";
 
 import { env, prisma } from "../config/env.js";
 import { TENANT_INACTIVE_MESSAGE } from "../constants/auth.js";
+import { permissionsAllowedByModules } from "../constants/tenant-modules.js";
 import { AppError } from "../errors/app-error.js";
 import type { AuthSessionRepository } from "../repositories/auth-session.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
@@ -228,6 +229,9 @@ export class AuthService {
         slug: tenant.slug,
         name: tenant.name,
         modules: tenant.modules.map((item) => item.moduleCode),
+        allowedPermissions: [
+          ...permissionsAllowedByModules(tenant.modules.map((item) => item.moduleCode)),
+        ],
       },
     };
   }

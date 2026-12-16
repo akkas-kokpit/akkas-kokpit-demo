@@ -42,6 +42,8 @@ export type AuthTenant = {
   slug: string;
   name: string;
   modules: string[];
+  /** Firmanın açık modüllerine göre verilebilecek yetkiler (Yetkilendirme ekranı bunları gösterir) */
+  allowedPermissions: string[];
 };
 
 export type AuthResponse = {

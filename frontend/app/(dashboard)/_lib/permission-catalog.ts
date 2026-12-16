@@ -1,4 +1,4 @@
-import type { UserRole } from "@/lib/auth-storage";
+import { getSessionUser, type UserRole } from "@/lib/auth-storage";
 
 import {
   navigationItems,
@@ -303,4 +303,29 @@ export function groupedPermissions(): CatalogGroup[] {
       (permission) => PERMISSION_CATALOG[permission].group === title,
     ),
   })).filter((group) => group.permissions.length > 0);
+}
+
+
+/**
+ * Yetkilendirme ekranında gösterilecek gruplar: firmanın açık modüllerinin
+ * yetkileri. Kapalı modüllerin yetkileri gizlenir. Eski oturumda firma
+ * bilgisi yoksa hepsi gösterilir.
+ */
+export function visibleGroups(): CatalogGroup[] {
+  const allowed = getSessionUser()?.tenant?.allowedPermissions;
+  const groups = groupedPermissions();
+  if (!allowed) return groups;
+
+  const set = new Set<string>(allowed);
+  return groups
+    .map((group) => ({
+      ...group,
+      permissions: group.permissions.filter((permission) => set.has(permission)),
+    }))
+    .filter((group) => group.permissions.length > 0);
+}
+
+/** Ekranda gösterilen yetki sayısı ("5 / 12 izin" gibi) */
+export function visiblePermissionCount(): number {
+  return visibleGroups().reduce((sum, group) => sum + group.permissions.length, 0);
 }
