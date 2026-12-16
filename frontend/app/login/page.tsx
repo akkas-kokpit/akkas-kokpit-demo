@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getHomePath, login } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth-storage";
-import { KokpitLogo } from "@/components/brand/kokpit-logo";
 
 /**
  * Panele tam sayfa yenilemeyle geçilir. Böylece Next.js'in hafızasındaki eski
@@ -57,7 +56,8 @@ export default function LoginPage() {
     <main className="flex min-h-screen">
       <section className="relative hidden min-w-0 flex-1 flex-col justify-center overflow-hidden border-r border-sidebar-border bg-sidebar px-12 py-14 text-sidebar-foreground md:flex lg:px-20">
         <div className="relative flex max-w-[480px] flex-col gap-10">
-          <KokpitLogo variant="beyaz" className="w-40 lg:w-52" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/koqpit-yazi.png" alt="Koqpit" className="h-auto w-40 lg:w-52" />
 
           <div className="h-1 w-14 rounded-full bg-sidebar-primary" />
 
@@ -68,13 +68,13 @@ export default function LoginPage() {
               tek ekranda.
             </h2>
             <p className="text-[16px] leading-relaxed text-sidebar-foreground/75 lg:text-[17px]">
-              Akkaş Group iç yönetim paneli.
+              Şirket içi yönetim paneli.
             </p>
           </div>
         </div>
 
-        <span className="absolute bottom-10 left-12 font-mono text-xs tracking-[0.06em] text-sidebar-foreground/50 lg:left-20">
-          AKKAŞ GROUP
+        <span className="absolute bottom-10 left-12 text-xs text-sidebar-foreground/75 lg:left-20">
+          © Akkaş Group. Tüm hakları saklıdır.
         </span>
       </section>
 
@@ -87,7 +87,8 @@ export default function LoginPage() {
 
           {/* Telefonda logo: zemin seçili temanın rengini alır (masaüstündeki sol panel gibi) */}
           <div className="flex w-full items-center justify-center rounded-lg bg-sidebar px-6 py-4 md:hidden">
-            <KokpitLogo variant="beyaz" className="w-32" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/koqpit-yazi.png" alt="Koqpit" className="h-auto w-32" />
           </div>
 
           <div className="flex flex-col gap-2">

@@ -53,7 +53,7 @@ const safeName = (text: string) =>
 async function newWorkbook() {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Akkaş Kokpit";
+  workbook.creator = "Koqpit";
   workbook.created = new Date();
   return workbook;
 }

@@ -75,7 +75,7 @@ export async function downloadVisitorDayExcel(options: VisitorDayOptions) {
     ]);
 
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = "Akkaş Kokpit";
+    workbook.creator = "Koqpit";
     workbook.created = new Date();
 
     const sheet = workbook.addWorksheet("Ziyaretçi listesi", {
@@ -146,7 +146,7 @@ export async function downloadVisitorDayExcel(options: VisitorDayOptions) {
     }
 
     const footer = sheet.getCell(`A${rowNo}`);
-    footer.value = `Akkaş Kokpit · Ziyaretçi listesi · ${longDate(data.day)} · Oluşturma: ${nowText()}`;
+    footer.value = `Koqpit · Ziyaretçi listesi · ${longDate(data.day)} · Oluşturma: ${nowText()}`;
     footer.font = { italic: true, size: 9, color: { argb: C.muted } };
 
     const buffer = await workbook.xlsx.writeBuffer();
