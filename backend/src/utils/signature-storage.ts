@@ -54,3 +54,59 @@ export async function deleteSignatureImage(storedName: string | null | undefined
     if (!storedName || !isSignatureStoredName(storedName)) return;
     await unlink(signatureImagePath(storedName)).catch(() => undefined);
 }
+
+/** Görselin piksel olarak eni ve boyu (dosyanın başındaki bilgiden okunur) */
+export function readSignatureImageSize(
+    buffer: Buffer,
+    ext: "png" | "jpg",
+): { width: number; height: number } | null {
+    if (ext === "png") {
+        if (buffer.length < 24) return null;
+        return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+    }
+    // JPEG: boyut bilgisi SOF bölümünde yazar; oraya kadar bölümler atlanır
+    let offset = 2;
+    while (offset + 9 < buffer.length) {
+        if (buffer[offset] !== 0xff) {
+            offset += 1;
+            continue;
+        }
+        const marker = buffer[offset + 1]!;
+        if (marker === 0xff) {
+            offset += 1;
+            continue;
+        }
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+            offset += 2;
+            continue;
+        }
+        const length = buffer.readUInt16BE(offset + 2);
+        const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+        if (isSof) {
+            return { width: buffer.readUInt16BE(offset + 7), height: buffer.readUInt16BE(offset + 5) };
+        }
+        offset += 2 + length;
+    }
+    return null;
+}
+
+/**
+ * İmza uzamasın diye görselin oranı kontrol edilir:
+ * geniş görseller en az 3'e 1 yatay, logo dik olamaz. Uygunsa null döner.
+ */
+export function signatureImageShapeError(
+    kind: SignatureImageKind,
+    size: { width: number; height: number } | null,
+): string | null {
+    if (!size || size.width <= 0 || size.height <= 0) {
+        return "Görselin boyutu okunamadı. Başka bir PNG ya da JPG deneyin.";
+    }
+    if (kind === "logo") {
+        return size.height > size.width
+            ? `Logo dik olamaz (şu an ${size.width} × ${size.height}). Kare ya da yatay bir logo yükleyin.`
+            : null;
+    }
+    return size.width < size.height * 3
+        ? `Geniş görsel çok yüksek (şu an ${size.width} × ${size.height}). Eni, boyunun en az 3 katı olmalı; önerilen 1280 × 160 piksel.`
+        : null;
+}

@@ -6,7 +6,9 @@ import { HTTP_STATUS } from "../utils/http-status.js";
 import {
     deleteSignatureImage,
     detectSignatureImageType,
+    readSignatureImageSize,
     saveSignatureImage,
+    signatureImageShapeError,
     type SignatureImageKind,
 } from "../utils/signature-storage.js";
 import { requireTenantId } from "../utils/tenant-context.js";
@@ -55,6 +57,15 @@ export async function setSignatureImage(
         throw new AppError("Görsel PNG ya da JPG dosyası olmalı.", {
             statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
             code: "INVALID_FILE_TYPE",
+        });
+    }
+
+    // İmza uzamasın: geniş görseller yatay olmalı, logo dik olamaz
+    const shapeError = signatureImageShapeError(kind, readSignatureImageSize(buffer, ext));
+    if (shapeError) {
+        throw new AppError(shapeError, {
+            statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+            code: "INVALID_IMAGE_SIZE",
         });
     }
 
