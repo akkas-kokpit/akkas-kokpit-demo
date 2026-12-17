@@ -10,7 +10,15 @@ import {
     acknowledgeDisclosure,
     fetchMyDisclosure,
     type DisclosureStatus,
+    type DisclosureText,
 } from "@/lib/disclosure";
+
+/** Metni olan durum (pencere yalnız bununla açılır) */
+type StatusWithText = DisclosureStatus & { disclosure: DisclosureText };
+
+function hasText(status: DisclosureStatus | null): status is StatusWithText {
+    return Boolean(status?.disclosure);
+}
 
 /* ------------------------------------------------------------------ */
 /* Girişte: okunmamış sürüm varsa kapatılamayan pencere                 */
@@ -38,7 +46,8 @@ export function DisclosureGate() {
         };
     }, []);
 
-    if (!status || status.acknowledgedAt) return null;
+    // Firmaya metin tanımlanmadıysa pencere açılmaz
+    if (!hasText(status) || status.acknowledgedAt) return null;
 
     return <DisclosureDialog status={status} onChange={setStatus} />;
 }
@@ -63,7 +72,7 @@ export function DisclosureCard() {
         };
     }, []);
 
-    if (!status) return null;
+    if (!hasText(status)) return null;
 
     return (
         <div className="rounded-2xl border border-border bg-card p-4 text-[13px]">
@@ -104,7 +113,7 @@ function DisclosureDialog({
     onChange,
     onClose,
 }: {
-    status: DisclosureStatus;
+    status: StatusWithText;
     onChange: (status: DisclosureStatus) => void;
     onClose?: () => void;
 }) {

@@ -1,14 +1,17 @@
 import { apiFetch } from "@/lib/api";
 
 /** KVKK aydınlatma metni (backend: /auth/me/disclosure) */
+export type DisclosureText = {
+    version: string;
+    title: string;
+    /** Hukukçunun son metni gelene kadar true: pencerede "Taslak" yazar */
+    draft: boolean;
+    body: string;
+};
+
 export type DisclosureStatus = {
-    disclosure: {
-        version: string;
-        title: string;
-        /** Hukukçunun son metni gelene kadar true: pencerede "Taslak" yazar */
-        draft: boolean;
-        body: string;
-    };
+    /** Firmaya aydınlatma metni tanımlanmadıysa null: pencere açılmaz */
+    disclosure: DisclosureText | null;
     /** Kişinin bu sürümü okuduğu an (ISO); okumadıysa null */
     acknowledgedAt: string | null;
 };

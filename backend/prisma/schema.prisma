@@ -817,6 +817,12 @@ model Tenant {
   pdksQrInCode  String? @unique
   pdksQrOutCode String? @unique
 
+  /// KVKK aydınlatma metnindeki veri sorumlusu bilgileri (operasyon girer: npm run tenant -- set-kvkk).
+  /// Üçü de doluysa firmaya kendi metni yoksa Koqpit şablon metni bu bilgilerle gösterilir.
+  legalName    String?
+  legalAddress String?
+  kvkkEmail    String?
+
   modules TenantModule[]
   users   User[]
   roles   Role[]
@@ -842,6 +848,7 @@ model Tenant {
 
   signatureSettings SignatureSettings?
   mailSettings      TenantMailSettings?
+  disclosures       TenantDisclosure[]
 }
 
 /// Firmanın açık modülleri
@@ -4087,4 +4094,26 @@ model TenantMailSettings {
   fromAddress String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// ============================================================
+// Firmaya özel KVKK aydınlatma metni
+// ============================================================
+
+/// Firmanın kendi aydınlatma metni (avukatının hazırladığı). En son eklenen geçerlidir;
+/// eskiler okuma kayıtlarının kanıtı olarak kalır, değiştirilmez.
+/// Operasyon yükler: npm run tenant -- set-kvkk-metin <kısa-ad> <dosya.txt>
+/// Firmanın kaydı yoksa: Demo için kodlu metin, diğerleri için şablon (Tenant.legalName vb. doluysa).
+model TenantDisclosure {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Okuma kayıtlarındaki sürüm, ör. "2026-12-17.1"
+  version   String
+  title     String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, version])
+  @@index([tenantId, createdAt])
 }

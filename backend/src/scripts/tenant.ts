@@ -17,12 +17,21 @@
  *   npm run tenant -- remove-mail <kısa-ad>
  * Şifre komuta yazılmaz; komut sorar (yazarken ekranda görünmez).
  *
+ * KVKK aydınlatma metni:
+ *   npm run tenant -- set-kvkk <kısa-ad> --unvan "<Veri sorumlusu unvanı>" --adres "<Adres>" --eposta <adres>
+ *   npm run tenant -- set-kvkk-metin <kısa-ad> <dosya.txt> [--baslik "<Başlık>"]
+ *   npm run tenant -- kvkk <kısa-ad>
+ * Firmanın kendi metni yoksa Koqpit şablon metni bu bilgilerle gösterilir.
+ *
  * Firmanın ilk yöneticisi: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN <kısa-ad>
  */
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 
 import { prisma } from "../config/env.js";
+import { DISCLOSURE } from "../content/disclosure.js";
+import { buildTemplateDisclosure } from "../content/disclosure-template.js";
 import {
     isTenantModuleCode,
     TENANT_MODULE_CODES,
@@ -45,7 +54,10 @@ const USAGE = `Kullanım:
                     --gonderen-adres <adres> [--kullanici <kullanıcı>] [--ssl] [--sifresiz]
   npm run tenant -- mail <kısa-ad>
   npm run tenant -- test-mail <kısa-ad> <alıcı adres>
-  npm run tenant -- remove-mail <kısa-ad>`;
+  npm run tenant -- remove-mail <kısa-ad>
+  npm run tenant -- set-kvkk <kısa-ad> --unvan "<Veri sorumlusu unvanı>" --adres "<Adres>" --eposta <adres>
+  npm run tenant -- set-kvkk-metin <kısa-ad> <dosya.txt> [--baslik "<Başlık>"]
+  npm run tenant -- kvkk <kısa-ad>`;
 
 /** ÇSYS QR kodunun içindeki yazı: tahmin edilemez, firmaya özel */
 function newQrCode(slug: string, kind: "giris" | "cikis"): string {
@@ -444,6 +456,99 @@ async function testMail(args: string[]) {
     console.log(`Test e-postası gönderildi → ${to}. Gelen kutusunu (ve gereksiz klasörünü) kontrol edin.`);
 }
 
+/* ------------------------- KVKK aydınlatma metni ------------------------- */
+
+/** Veri sorumlusu bilgileri: kendi metni olmayan firmada şablon metin bunlarla dolar */
+async function setKvkk(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const options = parseOptions(args.slice(1));
+
+    const legalName = textOption(options, "unvan");
+    const legalAddress = textOption(options, "adres");
+    const kvkkEmail = textOption(options, "eposta")?.toLowerCase();
+
+    if (!legalName || legalName.length > 500) throw new Error('--unvan gerekli (ör. "Loris Danışmanlık A.Ş.").');
+    if (!legalAddress || legalAddress.length > 500) throw new Error("--adres gerekli.");
+    if (!kvkkEmail || !EMAIL_PATTERN.test(kvkkEmail)) throw new Error("--eposta geçerli bir e-posta adresi olmalı.");
+
+    await prisma.tenant.update({
+        where: { id: tenant.id },
+        data: { legalName, legalAddress, kvkkEmail },
+    });
+
+    console.log(`${tenant.name} KVKK bilgileri kaydedildi.`);
+    console.log(`  Veri sorumlusu: ${legalName}`);
+    console.log(`  Adres: ${legalAddress}`);
+    console.log(`  E-posta: ${kvkkEmail}`);
+    console.log(`Hangi metnin gösterildiğine bakmak için: npm run tenant -- kvkk ${tenant.slug}`);
+}
+
+/** Firmanın kendi metnini dosyadan yükler; yeni sürüm olur, çalışanlar yeniden okur */
+async function setKvkkText(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const file = args[1];
+    if (!file || file.startsWith("--")) throw new Error(USAGE);
+    const tenant = await findTenant(slug);
+    const options = parseOptions(args.slice(2));
+    const title = textOption(options, "baslik") || DISCLOSURE.title;
+
+    const body = (await readFile(file, "utf8")).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
+    if (body.length < 200) throw new Error("Metin çok kısa görünüyor; doğru dosyayı seçtiğinizden emin olun.");
+
+    // Sürüm: bugünün tarihi + o gün kaçıncı yükleme olduğu (ör. 2026-12-17.1)
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+    const sameDay = await prisma.tenantDisclosure.count({
+        where: { tenantId: tenant.id, version: { startsWith: `${today}.` } },
+    });
+    const version = `${today}.${sameDay + 1}`;
+
+    await prisma.tenantDisclosure.create({
+        data: { tenantId: tenant.id, version, title, body },
+    });
+
+    console.log(`${tenant.name} aydınlatma metni yüklendi: sürüm ${version}`);
+    console.log(`  Başlık: ${title}`);
+    console.log(`  ${body.length} karakter. Çalışanlar bir sonraki girişte yeni metni okuyacak.`);
+}
+
+/** Firmanın şu an gördüğü metin hangisi */
+async function showKvkk(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const info = await prisma.tenant.findUniqueOrThrow({
+        where: { id: tenant.id },
+        select: { legalName: true, legalAddress: true, kvkkEmail: true },
+    });
+    const own = await prisma.tenantDisclosure.findFirst({
+        where: { tenantId: tenant.id },
+        orderBy: { createdAt: "desc" },
+        select: { version: true, title: true, createdAt: true },
+    });
+
+    console.log(`${tenant.name} KVKK bilgileri:`);
+    console.log(`  Veri sorumlusu: ${info.legalName ?? "-"}`);
+    console.log(`  Adres: ${info.legalAddress ?? "-"}`);
+    console.log(`  E-posta: ${info.kvkkEmail ?? "-"}`);
+
+    if (own) {
+        console.log(`Gösterilen: firmanın kendi metni · sürüm ${own.version} · ${own.createdAt.toLocaleString("tr-TR")}`);
+    } else if (tenant.id === TEMPLATE_TENANT_ID) {
+        console.log(`Gösterilen: koddaki Akkaş metni · sürüm ${DISCLOSURE.version}`);
+    } else if (info.legalName && info.legalAddress && info.kvkkEmail) {
+        const text = buildTemplateDisclosure({
+            firmName: tenant.name,
+            legalName: info.legalName,
+            legalAddress: info.legalAddress,
+            kvkkEmail: info.kvkkEmail,
+        });
+        console.log(`Gösterilen: Koqpit şablon metni · sürüm ${text.version}`);
+    } else {
+        console.log("Gösterilen: YOK. Bilgiler eksik olduğu için aydınlatma penceresi açılmaz.");
+        console.log(`Girmek için: npm run tenant -- set-kvkk ${tenant.slug} --unvan "..." --adres "..." --eposta ...`);
+    }
+}
+
 async function main() {
     const [command, ...args] = process.argv.slice(2);
 
@@ -470,6 +575,12 @@ async function main() {
             return testMail(args);
         case "remove-mail":
             return removeMail(args);
+        case "set-kvkk":
+            return setKvkk(args);
+        case "set-kvkk-metin":
+            return setKvkkText(args);
+        case "kvkk":
+            return showKvkk(args);
         default:
             throw new Error(USAGE);
     }
