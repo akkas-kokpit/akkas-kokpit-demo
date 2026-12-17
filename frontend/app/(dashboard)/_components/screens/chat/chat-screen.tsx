@@ -188,7 +188,7 @@ export function ChatScreen() {
                         <MessageCircle className="size-5" strokeWidth={1.8} />
                     </span>
                     <h1 className="text-xl leading-tight font-semibold tracking-tight text-foreground">
-                        Kokpit İletişim Sistemi (KİS)
+                        Koqpit İletişim Sistemi (KİS)
                     </h1>
                 </div>
                 {totalUnread > 0 && (
@@ -390,7 +390,7 @@ export function ChatScreen() {
                                 <span className="flex size-16 items-center justify-center rounded-full bg-primary/10 text-primary">
                                     <MessageCircle className="size-8" />
                                 </span>
-                                <h2 className="text-lg font-semibold">Kokpit İletişim Sistemi</h2>
+                                <h2 className="text-lg font-semibold">Koqpit İletişim Sistemi</h2>
                                 <p className="max-w-sm text-sm text-muted-foreground">
                                     Soldan bir sohbet seçin ya da çalışma arkadaşınıza yeni bir mesaj gönderin.
                                     {canCreateGroup && " Ekibinizle konuşmak için grup kurabilirsiniz."}

@@ -176,7 +176,7 @@ export function FirmPanel({
               ]
                 .filter(Boolean)
                 .join(" · ") || "—"}
-              {!row.customerName && <span className="text-amber-700"> · Kokpit firma kaydında yok</span>}
+              {!row.customerName && <span className="text-amber-700"> · Koqpit firma kaydında yok</span>}
             </p>
           </div>
           <button
@@ -769,7 +769,7 @@ function WhatsAppSection({
                 <span className="text-muted-foreground">{formatDateTime(item.m.sentAt)}</span>
                 {item.m.manual ? (
                   <span className="text-sky-900">
-                    → {item.m.sentBy ? `Kokpit'ten yazıldı (${item.m.sentBy})` : "Kapso'dan yazıldı"}: “{item.m.text ?? "mesaj"}”
+                    → {item.m.sentBy ? `Koqpit'ten yazıldı (${item.m.sentBy})` : "Kapso'dan yazıldı"}: “{item.m.text ?? "mesaj"}”
                   </span>
                 ) : (
                   <span>

@@ -19,7 +19,7 @@ async function startServer() {
   console.log("Veritabanı bağlantısı başarılı.");
 
   const server = app.listen(port, () => {
-    console.log(`Akkaş Kokpit backend: http://localhost:${port}`);
+    console.log(`Koqpit backend: http://localhost:${port}`);
   });
 
   // Talepler: hedef süre hatırlatmaları

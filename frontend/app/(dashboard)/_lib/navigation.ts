@@ -51,7 +51,7 @@ import {
  */
 export const PERMISSION_GROUPS = [
   "Genel",
-  "Kokpit İletişim Sistemi (KİS)",
+  "Koqpit İletişim Sistemi (KİS)",
   "Kişiler",
   "Kişi Kartı",
   "Kullanıcı İşlemleri",
@@ -133,7 +133,7 @@ export const navigationItems = [
     icon: MessageCircle,
     permission: "chat:use",
     permissionLabel: "KİS'i görüntüle",
-    permissionGroup: "Kokpit İletişim Sistemi (KİS)",
+    permissionGroup: "Koqpit İletişim Sistemi (KİS)",
     newUntil: "2027-02-28",
   },
   {

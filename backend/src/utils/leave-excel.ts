@@ -47,7 +47,7 @@ export async function buildLeaveExcel(
 ): Promise<Buffer> {
   const excuseColumns = includeExcuses ? EXCUSE_COLUMNS : [];
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Akkaş Kokpit";
+  workbook.creator = "Koqpit";
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("İzin durumu", {

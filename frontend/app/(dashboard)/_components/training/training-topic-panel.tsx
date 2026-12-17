@@ -247,7 +247,7 @@ export function TrainingTopicPanel({
               <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1">
                 {(
                   [
-                    ["page", "Kokpit sayfası"],
+                    ["page", "Koqpit sayfası"],
                     ["category", "Diğer program"],
                   ] as const
                 ).map(([value, label]) => (

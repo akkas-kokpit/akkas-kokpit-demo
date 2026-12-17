@@ -219,7 +219,7 @@ export function TrainingAdminScreen() {
         <div role="tablist" aria-label="Alan" className="flex gap-0.5 rounded-lg border border-border bg-card p-0.5">
           {(
             [
-              ["kokpit", "Kokpit"],
+              ["kokpit", "Koqpit"],
               ["other", "Diğer programlar"],
             ] as const
           ).map(([value, label]) => (

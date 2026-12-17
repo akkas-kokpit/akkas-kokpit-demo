@@ -524,7 +524,7 @@ export class LeaveNotifier {
   </table>
   <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:100%">
     <tr><td align="center" style="padding:14px 12px;${font};font-size:11px;line-height:16px;color:#94a3b8">
-      Bu e-posta Akkaş Kokpit tarafından otomatik gönderildi, lütfen yanıtlamayın.
+      Bu e-posta Koqpit tarafından otomatik gönderildi, lütfen yanıtlamayın.
     </td></tr>
   </table>
 </td></tr>

@@ -54,7 +54,7 @@ app.use(express.json({ limit: "1mb" }));
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     success: true,
-    message: "Akkaş Kokpit backend çalışıyor.",
+    message: "Koqpit backend çalışıyor.",
   });
 });
 

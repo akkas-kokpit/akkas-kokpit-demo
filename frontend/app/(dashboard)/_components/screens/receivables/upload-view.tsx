@@ -294,9 +294,9 @@ export function ReceivableUploadView({
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Stat label="Toplam borç" value={formatMoney(preview.totalDebt)} hint={`${c.debtors} borçlu satır`} />
             <Stat
-              label="Kokpit firmasıyla eşleşen"
+              label="Koqpit firmasıyla eşleşen"
               value={`${c.matched} / ${c.debtors}`}
-              hint={c.unmatched ? `${c.unmatched} firma Kokpit'te yok` : "Hepsi eşleşti"}
+              hint={c.unmatched ? `${c.unmatched} firma Koqpit'te yok` : "Hepsi eşleşti"}
             />
             <Stat
               label="Cep numarası olan"
@@ -357,7 +357,7 @@ export function ReceivableUploadView({
                 En yüksek 20 borç
               </TabButton>
               <TabButton active={tab === "unmatched"} onClick={() => setTab("unmatched")}>
-                Kokpit&apos;te olmayan ({c.unmatched})
+                Koqpit&apos;te olmayan ({c.unmatched})
               </TabButton>
               <TabButton active={tab === "noMobile"} onClick={() => setTab("noMobile")}>
                 Cep numarası olmayan ({c.debtors - c.withMobile})
@@ -477,10 +477,10 @@ function PreviewTable({
                 <div className="font-medium">{r.title}</div>
                 {r.customerName ? (
                   r.customerName !== r.title && (
-                    <div className="text-xs text-muted-foreground">Kokpit: {r.customerName}</div>
+                    <div className="text-xs text-muted-foreground">Koqpit: {r.customerName}</div>
                   )
                 ) : (
-                  <div className="text-xs text-amber-700">Kokpit&apos;te kayıtlı değil</div>
+                  <div className="text-xs text-amber-700">Koqpit&apos;te kayıtlı değil</div>
                 )}
               </td>
               <td>{r.unit ?? "–"}</td>

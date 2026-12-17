@@ -26,12 +26,12 @@ export type PermissionInfo = {
 const ACTION_PERMISSIONS = {
   "chat:create-group": {
     label: "KİS'te grup kur",
-    group: "Kokpit İletişim Sistemi (KİS)",
+    group: "Koqpit İletişim Sistemi (KİS)",
     note: "Bu yoksa kişi birebir yazışır ve eklendiği gruplarda konuşur, yeni grup kuramaz.",
   },
   "chat:broadcast": {
     label: "KİS'te toplu mesaj gönder",
-    group: "Kokpit İletişim Sistemi (KİS)",
+    group: "Koqpit İletişim Sistemi (KİS)",
     note: "Bir mesajı birden çok kişiye, her birine kendi birebir sohbetinde ayrı ayrı gönderir.",
   },
   "report-calendar:view-all": {

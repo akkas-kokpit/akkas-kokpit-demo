@@ -35,7 +35,7 @@ export async function buildDailyOverviewWorkbook(
   overview: DailyOverview,
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Akkaş Kokpit";
+  workbook.creator = "Koqpit";
   workbook.created = new Date();
 
   const entries = addSheet(workbook, "Kayıtlar", [

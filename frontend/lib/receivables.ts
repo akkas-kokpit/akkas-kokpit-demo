@@ -567,7 +567,7 @@ export async function downloadReceivablesExcel(rows: ReceivableRow[], fileName: 
   const sheet = workbook.addWorksheet("Cari Borçlar", { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.columns = [
     { header: "Ünvan", width: 48 },
-    { header: "Kokpit firma adı", width: 40 },
+    { header: "Koqpit firma adı", width: 40 },
     { header: "Grup şirketleri", width: 22 },
     { header: "Cari kodu", width: 14 },
     { header: "Vergi no", width: 14 },

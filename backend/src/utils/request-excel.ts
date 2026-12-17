@@ -74,7 +74,7 @@ function solid(argb: string): ExcelJS.Fill {
 /** Talepler listesi: tek sayfa, filtrelenebilir başlıklar, hedefi aşanlar kırmızı */
 export async function buildRequestsWorkbook(items: RequestListItem[]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Akkaş Kokpit";
+  workbook.creator = "Koqpit";
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("Talepler", {

@@ -598,7 +598,7 @@ function ExcuseInfo() {
             item.days ? `${item.label} ${item.days} gün` : `${item.label} yılda 10 güne kadar`,
           )
           .join(" · ")}
-        . Ücretlidir, yıllık izinden düşmez; Kokpit&apos;te izin kodlarından uygun olanla girilir.
+        . Ücretlidir, yıllık izinden düşmez; Koqpit&apos;te izin kodlarından uygun olanla girilir.
       </span>
     </p>
   );

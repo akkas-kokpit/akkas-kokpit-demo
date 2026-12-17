@@ -600,7 +600,7 @@ export function buildReceivablePreview(
   }
   if (!found.has("unit")) warnings.push("Grup şirketleri sütunu yok: borçlar grup şirketine (AKER, OSGB…) göre ayrılamaz.");
   if (!found.has("taxNumber") && !found.has("tcNo")) {
-    warnings.push("Vergi no / TC sütunu yok: firmalar Kokpit'teki kayıtlarla yalnızca ünvandan eşleşir.");
+    warnings.push("Vergi no / TC sütunu yok: firmalar Koqpit'teki kayıtlarla yalnızca ünvandan eşleşir.");
   }
   if (!found.has("dueDate") && !found.has("overdueDays")) {
     warnings.push("Vade tarihi ya da gecikme günü sütunu yok: gecikmeye göre filtrelenemez.");

@@ -223,7 +223,7 @@ export function decide(
     return result(
       "replied",
       REPLY_LABELS[firm.pendingReply.action ?? "TEXT"],
-      "Cevap yazılana (Kokpit ya da Kapso) ya da \"işlendi\" denene kadar yeni mesaj gitmez",
+      "Cevap yazılana (Koqpit ya da Kapso) ya da \"işlendi\" denene kadar yeni mesaj gitmez",
     );
   }
   if (firm.snooze && firm.snooze.until > today) {

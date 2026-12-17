@@ -52,7 +52,7 @@ export const createTrainingSchema = z.object({
         data.category
           ? !data.pageHref && !data.pagePermission
           : Boolean(data.pageHref && data.pagePermission),
-      "Bir Kokpit sayfası ya da bir konu seçilmelidir.",
+      "Bir Koqpit sayfası ya da bir konu seçilmelidir.",
     ),
 });
 
