@@ -23,8 +23,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/icons/koqpit-192.png",
-      badge: "/icons/koqpit-maskable-192.png",
+      icon: "/icons/qp-192.png",
+      badge: "/icons/qp-maskable-192.png",
       tag: data.tag || undefined,
       renotify: !!data.tag,
       data: { url: data.url || "/" },

@@ -4,10 +4,21 @@ import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
 import { cn } from "@/lib/utils";
 
-/** Logodaki "koqpit" yazısı (resim) */
+/**
+ * Logodaki "koqpit" yazısı (resim). Menüde 48 piksel genişlikte durur; büyük
+ * resmi tarayıcı küçültünce bulanık görünüyordu, o yüzden ekranın keskinliğine
+ * göre önceden küçültülmüş hâli (48 / 96 / 144 piksel) seçilir.
+ */
 function KoqpitWord({ className }: { className?: string }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/brand/koqpit-yazi.png" alt="koqpit" className={cn("h-auto", className)} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/brand/koqpit-yazi-96.png"
+      srcSet="/brand/koqpit-yazi-48.png 1x, /brand/koqpit-yazi-96.png 2x, /brand/koqpit-yazi-144.png 3x"
+      alt="koqpit"
+      className={cn("h-auto", className)}
+    />
+  );
 }
 
 /**
@@ -37,7 +48,7 @@ export function BrandInitial({ className }: { className?: string }) {
 
   if (!tenantName) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src="/brand/akkas-a-mark.png" alt="Koqpit" className={cn("size-9 object-contain", className)} />;
+    return <img src="/brand/qp-mark.png" alt="Koqpit" className={cn("size-9 object-contain", className)} />;
   }
 
   return (
