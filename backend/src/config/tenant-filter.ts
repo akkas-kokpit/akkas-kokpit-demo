@@ -29,6 +29,7 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "Customer",
     "CustomerImport",
     "SignatureSettings",
+    "TenantMailSettings",
 ]);
 /**
  * Kendi tenantId sütunu olmayan, firması bağlı olduğu kişiden ya da üst

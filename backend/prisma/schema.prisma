@@ -841,6 +841,7 @@ model Tenant {
   customerImports CustomerImport[]
 
   signatureSettings SignatureSettings?
+  mailSettings      TenantMailSettings?
 }
 
 /// Firmanın açık modülleri
@@ -4060,4 +4061,30 @@ model SignatureSettings {
   sloganAlt        String?
   updatedById      Int?
   updatedAt        DateTime @updatedAt
+}
+
+// ============================================================
+// Firma e-posta ayarı (SMTP)
+// ============================================================
+
+/// Firmanın e-postalarının gittiği mail hesabı. Firma kendisi görmez / değiştiremez;
+/// operasyon ekibi girer: npm run tenant -- set-mail <kısa-ad> ...
+/// Kaydı olmayan firmadan e-posta gitmez (uygulama içi bildirim çalışır).
+/// Demo firmasının (1) kaydı yoksa sunucu .env'deki SMTP_* ayarı kullanılır.
+model TenantMailSettings {
+  tenantId    Int      @id
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  host        String
+  port        Int
+  /// true: baştan şifreli bağlantı (genelde 465); false: STARTTLS (genelde 587)
+  secure      Boolean  @default(false)
+  /// Boşsa kullanıcı adı / şifre gönderilmez (kimlik doğrulamasız sunucu)
+  username    String?
+  /// Şifreli saklanır (utils/crypto.ts, PERSONNEL_ENCRYPTION_KEY)
+  passwordEnc String?  @db.Text
+  /// Alıcının gördüğü gönderen adı, ör. "Loris İK"
+  fromName    String
+  fromAddress String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }

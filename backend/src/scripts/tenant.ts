@@ -9,9 +9,18 @@
  *   npm run tenant -- activate <kısa-ad>
  *   npm run tenant -- qr <kısa-ad> [--yenile]
  *
+ * E-posta (firmanın mail hesabı; firma kendisi göremez / değiştiremez):
+ *   npm run tenant -- set-mail <kısa-ad> --host <sunucu> --port <587|465|25> --gonderen-adi "<Ad>"
+ *                     --gonderen-adres <adres> [--kullanici <kullanıcı>] [--ssl] [--sifresiz]
+ *   npm run tenant -- mail <kısa-ad>
+ *   npm run tenant -- test-mail <kısa-ad> <alıcı adres>
+ *   npm run tenant -- remove-mail <kısa-ad>
+ * Şifre komuta yazılmaz; komut sorar (yazarken ekranda görünmez).
+ *
  * Firmanın ilk yöneticisi: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN <kısa-ad>
  */
 import { randomBytes } from "node:crypto";
+import { createInterface } from "node:readline";
 
 import { prisma } from "../config/env.js";
 import {
@@ -20,6 +29,8 @@ import {
     TENANT_MODULES,
     type TenantModuleCode,
 } from "../constants/tenant-modules.js";
+import { decrypt, encrypt } from "../utils/crypto.js";
+import { ALLOWED_SMTP_PORTS, createMailTransport } from "../utils/mailer.js";
 import { copyTemplateRoles, TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
 
 const USAGE = `Kullanım:
@@ -29,7 +40,12 @@ const USAGE = `Kullanım:
   npm run tenant -- set-modules <kısa-ad> <modül,modül,...|hepsi|hicbiri>
   npm run tenant -- deactivate <kısa-ad>
   npm run tenant -- activate <kısa-ad>
-  npm run tenant -- qr <kısa-ad> [--yenile]`;
+  npm run tenant -- qr <kısa-ad> [--yenile]
+  npm run tenant -- set-mail <kısa-ad> --host <sunucu> --port <587|465|25> --gonderen-adi "<Ad>"
+                    --gonderen-adres <adres> [--kullanici <kullanıcı>] [--ssl] [--sifresiz]
+  npm run tenant -- mail <kısa-ad>
+  npm run tenant -- test-mail <kısa-ad> <alıcı adres>
+  npm run tenant -- remove-mail <kısa-ad>`;
 
 /** ÇSYS QR kodunun içindeki yazı: tahmin edilemez, firmaya özel */
 function newQrCode(slug: string, kind: "giris" | "cikis"): string {
@@ -82,14 +98,21 @@ async function list() {
         include: {
             modules: { select: { moduleCode: true } },
             _count: { select: { users: true } },
+            mailSettings: { select: { fromAddress: true } },
         },
     });
     for (const tenant of tenants) {
         const modules = tenant.modules.map((m) => m.moduleCode).join(", ") || "(modül yok)";
+        const mail = tenant.mailSettings
+            ? tenant.mailSettings.fromAddress
+            : tenant.id === TEMPLATE_TENANT_ID
+                ? "sunucu .env (SMTP_*)"
+                : "GİRİLMEDİ (e-posta gitmez)";
         console.log(
             `#${tenant.id} ${tenant.slug} · ${tenant.name} · ${tenant.isActive ? "aktif" : "PASİF"} · ${tenant._count.users} kişi`,
         );
         console.log(`    Modüller: ${modules}`);
+        console.log(`    E-posta: ${mail}`);
     }
 }
 
@@ -196,6 +219,231 @@ async function setActive(args: string[], isActive: boolean) {
     );
 }
 
+/* ---------------------------- E-posta ayarı ---------------------------- */
+
+/** --anahtar değer biçimindeki seçenekler; değeri olmayanlar (ör. --ssl) true */
+function parseOptions(args: string[]): Map<string, string | true> {
+    const options = new Map<string, string | true>();
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (!arg.startsWith("--")) continue;
+        const next = args[i + 1];
+        if (next !== undefined && !next.startsWith("--")) {
+            options.set(arg.slice(2), next);
+            i++;
+        } else {
+            options.set(arg.slice(2), true);
+        }
+    }
+    return options;
+}
+
+function textOption(options: Map<string, string | true>, name: string): string | undefined {
+    const value = options.get(name);
+    return typeof value === "string" ? value.trim() : undefined;
+}
+
+const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+
+/** Şifreyi ekranda göstermeden sorar */
+async function askHidden(question: string): Promise<string> {
+    const { stdin, stdout } = process;
+
+    // Komut başka bir yerden besleniyorsa (ör. echo ... |) ilk satır şifredir
+    if (!stdin.isTTY) {
+        const reader = createInterface({ input: stdin });
+        for await (const line of reader) {
+            reader.close();
+            return line;
+        }
+        return "";
+    }
+
+    stdout.write(question);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+
+    return new Promise((resolve, reject) => {
+        let value = "";
+        const finish = () => {
+            stdin.off("data", onData);
+            stdin.setRawMode(false);
+            stdin.pause();
+            stdout.write("\n");
+        };
+        const onData = (chunk: string) => {
+            for (const char of chunk) {
+                if (char === "\r" || char === "\n") {
+                    finish();
+                    resolve(value);
+                    return;
+                }
+                if (char === "\u0003") {
+                    finish();
+                    reject(new Error("İptal edildi."));
+                    return;
+                }
+                if (char === "\u007f" || char === "\b") {
+                    value = value.slice(0, -1);
+                } else {
+                    value += char;
+                }
+            }
+        };
+        stdin.on("data", onData);
+    });
+}
+
+async function setMail(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const options = parseOptions(args.slice(1));
+
+    const host = textOption(options, "host")?.toLowerCase();
+    const port = Number(textOption(options, "port"));
+    const fromName = textOption(options, "gonderen-adi");
+    const fromAddress = textOption(options, "gonderen-adres")?.toLowerCase();
+    const noAuth = options.has("sifresiz");
+    const username = noAuth ? null : textOption(options, "kullanici") || fromAddress || null;
+
+    if (!host || !HOST_PATTERN.test(host)) {
+        throw new Error("--host geçersiz (ör. smtp.office365.com).");
+    }
+    if (!(ALLOWED_SMTP_PORTS as readonly number[]).includes(port)) {
+        throw new Error(`--port ${ALLOWED_SMTP_PORTS.join(", ")} olabilir (Office 365 ve Gmail için 587).`);
+    }
+    if (!fromName || fromName.length > 100) {
+        throw new Error('--gonderen-adi gerekli (ör. "Loris İK"), en fazla 100 karakter.');
+    }
+    if (!fromAddress || !EMAIL_PATTERN.test(fromAddress)) {
+        throw new Error("--gonderen-adres geçerli bir e-posta adresi olmalı.");
+    }
+    // 465 baştan şifreli; 587 / 25 STARTTLS ile şifrelenir
+    const secure = options.has("ssl") || port === 465;
+
+    const existing = await prisma.tenantMailSettings.findUnique({ where: { tenantId: tenant.id } });
+
+    let passwordEnc: string | null = null;
+    if (username) {
+        const keep = Boolean(existing?.passwordEnc) && existing?.username === username;
+        const answer = await askHidden(
+            keep
+                ? `${username} şifresi (boş bırakırsanız kayıtlı şifre kalır): `
+                : `${username} şifresi: `,
+        );
+        if (answer) {
+            passwordEnc = encrypt(answer);
+        } else if (keep) {
+            passwordEnc = existing?.passwordEnc ?? null;
+        } else {
+            throw new Error("Şifre girilmedi. Kimlik doğrulamasız sunucu için --sifresiz kullanın.");
+        }
+    }
+
+    const data = { host, port, secure, username, passwordEnc, fromName, fromAddress };
+    await prisma.tenantMailSettings.upsert({
+        where: { tenantId: tenant.id },
+        create: { tenantId: tenant.id, ...data },
+        update: data,
+    });
+
+    console.log(`${tenant.name} mail ayarı kaydedildi.`);
+    console.log(`  Gönderen: ${fromName} <${fromAddress}>`);
+    console.log(`  Sunucu: ${host}:${port}${secure ? " (SSL)" : ""}${username ? ` · kullanıcı ${username}` : " · şifresiz"}`);
+    console.log(`Denemek için: npm run tenant -- test-mail ${tenant.slug} <kendi adresiniz>`);
+}
+
+async function showMail(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const settings = await prisma.tenantMailSettings.findUnique({ where: { tenantId: tenant.id } });
+
+    if (!settings) {
+        console.log(
+            tenant.id === TEMPLATE_TENANT_ID
+                ? `${tenant.name}: firma mail ayarı yok, sunucu .env'deki SMTP_* ayarı kullanılıyor.`
+                : `${tenant.name}: mail ayarı GİRİLMEDİ, bu firmadan e-posta gitmez.`,
+        );
+        return;
+    }
+    console.log(`${tenant.name} mail ayarı:`);
+    console.log(`  Gönderen: ${settings.fromName} <${settings.fromAddress}>`);
+    console.log(`  Sunucu: ${settings.host}:${settings.port}${settings.secure ? " (SSL)" : ""}`);
+    console.log(`  Kullanıcı: ${settings.username ?? "(şifresiz)"}${settings.passwordEnc ? " · şifre kayıtlı" : ""}`);
+    console.log(`  Son değişiklik: ${settings.updatedAt.toLocaleString("tr-TR")}`);
+}
+
+async function removeMail(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const { count } = await prisma.tenantMailSettings.deleteMany({ where: { tenantId: tenant.id } });
+    console.log(
+        count
+            ? `${tenant.name} mail ayarı silindi.${tenant.id === TEMPLATE_TENANT_ID ? " Sunucu .env'deki ayar kullanılacak." : " Bu firmadan artık e-posta gitmez."}`
+            : `${tenant.name} için kayıtlı mail ayarı yoktu.`,
+    );
+}
+
+/** Gönderim hatasını anlaşılır bir cümleye çevirir */
+function explainMailError(error: unknown): string {
+    const code = (error as { code?: string } | null)?.code;
+    const message = error instanceof Error ? error.message : String(error);
+    switch (code) {
+        case "EAUTH":
+            return `Kullanıcı adı ya da şifre kabul edilmedi. Office 365'te bu hesap için "SMTP AUTH" açık olmalı. (${message})`;
+        case "EDNS":
+        case "ENOTFOUND":
+            return `Sunucu adı bulunamadı, --host'u kontrol edin. (${message})`;
+        case "ETIMEDOUT":
+        case "ECONNECTION":
+        case "ESOCKET":
+        case "ECONNREFUSED":
+            return `Sunucuya bağlanılamadı; sunucu adı, port ve --ssl ayarını kontrol edin. (${message})`;
+        case "EENVELOPE":
+            return `Sunucu gönderen ya da alıcı adresini kabul etmedi; gönderen adres bu hesaba ait olmalı. (${message})`;
+        default:
+            return message;
+    }
+}
+
+async function testMail(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const to = args[1]?.trim();
+    if (!to || !EMAIL_PATTERN.test(to)) throw new Error("Kullanım: npm run tenant -- test-mail <kısa-ad> <alıcı adres>");
+    const tenant = await findTenant(slug);
+    const settings = await prisma.tenantMailSettings.findUnique({ where: { tenantId: tenant.id } });
+    if (!settings) {
+        throw new Error(`${tenant.name} için mail ayarı yok. Önce: npm run tenant -- set-mail ${tenant.slug} ...`);
+    }
+
+    const transporter = createMailTransport({
+        host: settings.host,
+        port: settings.port,
+        secure: settings.secure,
+        username: settings.username,
+        password: settings.passwordEnc ? decrypt(settings.passwordEnc) : null,
+    });
+
+    console.log(`${settings.host}:${settings.port} sunucusuna bağlanılıyor...`);
+    try {
+        await transporter.verify();
+        await transporter.sendMail({
+            from: { name: settings.fromName, address: settings.fromAddress },
+            to,
+            subject: `Koqpit · ${tenant.name} test e-postası`,
+            text: `Bu bir deneme e-postasıdır. ${tenant.name} firmasının Koqpit e-posta ayarı çalışıyor.`,
+            html: `<p style="font-family:Segoe UI,Arial,sans-serif;font-size:14px">Bu bir deneme e-postasıdır. <b>${tenant.name}</b> firmasının Koqpit e-posta ayarı çalışıyor.</p>`,
+        });
+    } catch (error) {
+        throw new Error(`Test e-postası gönderilemedi: ${explainMailError(error)}`);
+    } finally {
+        transporter.close();
+    }
+    console.log(`Test e-postası gönderildi → ${to}. Gelen kutusunu (ve gereksiz klasörünü) kontrol edin.`);
+}
+
 async function main() {
     const [command, ...args] = process.argv.slice(2);
 
@@ -214,6 +462,14 @@ async function main() {
             return setActive(args, true);
         case "qr":
             return qr(args);
+        case "set-mail":
+            return setMail(args);
+        case "mail":
+            return showMail(args);
+        case "test-mail":
+            return testMail(args);
+        case "remove-mail":
+            return removeMail(args);
         default:
             throw new Error(USAGE);
     }
