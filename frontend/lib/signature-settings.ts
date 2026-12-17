@@ -67,12 +67,73 @@ export async function saveSignatureSettings(
   return remember(settings);
 }
 
+/** Geniş görseller imzada en fazla bu oranda (en / boy) yüksek olur: 640 piksel genişlikte 160 piksel */
+const WIDE_IMAGE_RATIO = 4;
+/** Yüklenen görselin en fazla genişliği (piksel); mailde keskin görünmesi için imzanın iki katı */
+const MAX_IMAGE_WIDTH: Record<SignatureImageKind, number> = { logo: 600, brands: 1280, slogan: 1280 };
+
+/**
+ * Görseli imzaya sığdırır; hiçbir yerini kesmez. Geniş görsel fazla yüksekse
+ * sağına, logo dikse iki yanına boşluk eklenir (PNG'de şeffaf, JPG'de beyaz),
+ * çok büyük görsel küçültülür. Değişiklik gerekmiyorsa dosyanın kendisi döner.
+ */
+async function fitSignatureImage(kind: SignatureImageKind, file: File): Promise<File> {
+  if (typeof createImageBitmap !== "function") return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file; // okunamayan dosyayı sunucu zaten reddeder
+  }
+
+  const { width, height } = bitmap;
+  let frameWidth = width;
+  if (kind === "logo") {
+    frameWidth = Math.max(width, height);
+  } else if (width < height * WIDE_IMAGE_RATIO) {
+    frameWidth = Math.ceil(height * WIDE_IMAGE_RATIO);
+  }
+  const scale = Math.min(1, MAX_IMAGE_WIDTH[kind] / frameWidth);
+
+  if (frameWidth === width && scale === 1) {
+    bitmap.close();
+    return file;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(frameWidth * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    return file;
+  }
+
+  const isJpeg = file.type === "image/jpeg";
+  if (isJpeg) {
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  // Geniş görsel solda durur (imza sola yaslı); logo ortalanır
+  const drawWidth = width * scale;
+  const x = kind === "logo" ? (canvas.width - drawWidth) / 2 : 0;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, x, 0, drawWidth, canvas.height);
+  bitmap.close();
+
+  const type = isJpeg ? "image/jpeg" : "image/png";
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92));
+  if (!blob) return file;
+  const name = file.name.replace(/\.[^.]+$/, "") + (isJpeg ? ".jpg" : ".png");
+  return new File([blob], name, { type });
+}
+
 export async function uploadSignatureImage(
   kind: SignatureImageKind,
   file: File,
 ): Promise<SignatureSettings | null> {
   const form = new FormData();
-  form.append("file", file);
+  form.append("file", await fitSignatureImage(kind, file));
   const { settings } = await apiFetch<{ settings: SignatureSettings }>(
     `/signature-settings/images/${kind}`,
     { method: "POST", body: form },

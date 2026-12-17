@@ -28,6 +28,8 @@ import {
 } from "@/lib/signature-settings";
 import { cn } from "@/lib/utils";
 
+import { SignatureImageCropDialog } from "./signature-image-cropper";
+
 type TextField = keyof SignatureSettingsInput;
 
 const EMPTY: SignatureSettings = {
@@ -64,9 +66,9 @@ const SAMPLE_PERSON = {
 };
 
 const IMAGE_SLOTS: { kind: SignatureImageKind; file: "logoFile" | "brandsFile" | "sloganFile"; alt: "logoAlt" | "brandsAlt" | "sloganAlt"; title: string; hint: string }[] = [
-    { kind: "logo", file: "logoFile", alt: "logoAlt", title: "Logo", hint: "İmzanın sağında durur. Kare ya da yatay olmalı (önerilen 500 × 250 piksel)." },
-    { kind: "brands", file: "brandsFile", alt: "brandsAlt", title: "Geniş görsel 1", hint: "Çizginin altında, imza genişliğinde (ör. markalar şeridi). Yatay olmalı: önerilen 1280 × 160 piksel." },
-    { kind: "slogan", file: "sloganFile", alt: "sloganAlt", title: "Geniş görsel 2", hint: "Birinci geniş görselin altında (ör. slogan). Yatay olmalı: önerilen 1280 × 160 piksel." },
+    { kind: "logo", file: "logoFile", alt: "logoAlt", title: "Logo", hint: "İmzanın sağında durur. Önerilen 500 × 250 piksel; dik logo otomatik kareye sığdırılır." },
+    { kind: "brands", file: "brandsFile", alt: "brandsAlt", title: "Geniş görsel 1", hint: "Çizginin altında, imza genişliğinde (ör. markalar şeridi). Önerilen 1280 × 160 piksel; daha yüksek görsel otomatik küçültülür." },
+    { kind: "slogan", file: "sloganFile", alt: "sloganAlt", title: "Geniş görsel 2", hint: "Birinci geniş görselin altında (ör. slogan). Önerilen 1280 × 160 piksel; daha yüksek görsel otomatik küçültülür." },
 ];
 
 /** Formda düzenlenen yazı alanları (görseller ayrı yüklenir) */
@@ -114,6 +116,8 @@ export function SignatureSettingsPanel({
     const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
     const [busy, setBusy] = useState<null | "save" | SignatureImageKind>(null);
     const [imageError, setImageError] = useState<{ kind: SignatureImageKind; text: string } | null>(null);
+    /** Seçilen görsel önce kırpma penceresinde açılır */
+    const [cropping, setCropping] = useState<{ kind: SignatureImageKind; file: File } | null>(null);
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [height, setHeight] = useState(420);
 
@@ -169,10 +173,22 @@ export function SignatureSettingsPanel({
         }
     }
 
-    async function onUpload(kind: SignatureImageKind, event: ChangeEvent<HTMLInputElement>) {
+    /** Görsel seçilince: PNG ya da JPG ise kırpma penceresi açılır */
+    function onPick(kind: SignatureImageKind, event: ChangeEvent<HTMLInputElement>) {
         const file = event.target.files?.[0];
-        event.target.value = "";
+        event.target.value = ""; // aynı dosya tekrar seçilebilsin
         if (!file) return;
+        setMessage(null);
+        if (file.type !== "image/png" && file.type !== "image/jpeg") {
+            setImageError({ kind, text: "Görsel PNG ya da JPG dosyası olmalı." });
+            return;
+        }
+        setImageError(null);
+        setCropping({ kind, file });
+    }
+
+    async function onUpload(kind: SignatureImageKind, file: File) {
+        setCropping(null);
         setBusy(kind);
         setMessage(null);
         setImageError(null);
@@ -308,7 +324,7 @@ export function SignatureSettingsPanel({
                         </div>
                     </Section>
 
-                    <Section title="Görseller" hint="PNG ya da JPG, en fazla 2 MB. Yükleyince hemen kaydedilir.">
+                    <Section title="Görseller" hint="PNG ya da JPG, en fazla 2 MB. Görsel seçince kırpma penceresi açılır; yükleyince hemen kaydedilir.">
                         <div className="flex flex-col gap-3">
                             {IMAGE_SLOTS.map((slot) => {
                                 const file = saved[slot.file];
@@ -336,7 +352,7 @@ export function SignatureSettingsPanel({
                                                         type="file"
                                                         accept="image/png,image/jpeg"
                                                         className="sr-only"
-                                                        onChange={(e) => void onUpload(slot.kind, e)}
+                                                        onChange={(e) => onPick(slot.kind, e)}
                                                     />
                                                 </label>
                                                 {file && (
@@ -415,6 +431,16 @@ export function SignatureSettingsPanel({
                     </div>
                 </section>
             </div>
+
+            {cropping && (
+                <SignatureImageCropDialog
+                    kind={cropping.kind}
+                    title={IMAGE_SLOTS.find((slot) => slot.kind === cropping.kind)?.title ?? "Görsel"}
+                    file={cropping.file}
+                    onCancel={() => setCropping(null)}
+                    onUpload={(file) => void onUpload(cropping.kind, file)}
+                />
+            )}
         </div>
     );
 }
