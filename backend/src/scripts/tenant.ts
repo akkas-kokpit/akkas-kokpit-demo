@@ -9,6 +9,7 @@
  *   npm run tenant -- activate <kısa-ad>
  *   npm run tenant -- qr <kısa-ad> [--yenile]
  *   npm run tenant -- admin-yetkileri <kısa-ad>
+ *   npm run tenant -- baslangic-listeleri <kısa-ad>
  *
  * E-posta (firmanın mail hesabı; firma kendisi göremez / değiştiremez):
  *   npm run tenant -- set-mail <kısa-ad> --host <sunucu> --port <587|465|25> --gonderen-adi "<Ad>"
@@ -41,6 +42,7 @@ import {
 } from "../constants/tenant-modules.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { ALLOWED_SMTP_PORTS, createMailTransport } from "../utils/mailer.js";
+import { createDefaultLists, type DefaultListCounts } from "../utils/tenant-defaults.js";
 import {
     createDefaultRoles,
     grantAllPermissionsToAdmin,
@@ -56,6 +58,7 @@ const USAGE = `Kullanım:
   npm run tenant -- activate <kısa-ad>
   npm run tenant -- qr <kısa-ad> [--yenile]
   npm run tenant -- admin-yetkileri <kısa-ad>
+  npm run tenant -- baslangic-listeleri <kısa-ad>
   npm run tenant -- set-mail <kısa-ad> --host <sunucu> --port <587|465|25> --gonderen-adi "<Ad>"
                     --gonderen-adres <adres> [--kullanici <kullanıcı>] [--ssl] [--sifresiz]
   npm run tenant -- mail <kısa-ad>
@@ -162,10 +165,13 @@ async function create(args: string[]) {
 
     // Başlangıç rolleri: Admin (bütün yetkiler) ve Çalışan (yetkileri Admin seçer)
     const roleCount = await createDefaultRoles(tenant.id);
+    // Başlangıç listeleri: ziyaret amaçları, kargo firmaları, paket türleri, demirbaş kategorileri
+    const lists = await createDefaultLists(tenant.id);
 
     console.log(`Firma oluşturuldu: #${tenant.id} ${tenant.slug} · ${tenant.name}`);
     console.log(`Roller: ${roleCount} rol oluşturuldu (Admin ve Çalışan; Çalışan'ın yetkilerini firmanın Admin'i seçer)`);
     console.log(`Modüller: ${modules.join(", ") || "(modül yok)"}`);
+    console.log(`Başlangıç listeleri: ${describeLists(lists)}`);
     console.log(`İlk yönetici: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN ${tenant.slug}`);
     console.log(`ÇSYS QR kodları: npm run tenant -- qr ${tenant.slug}`);
 }
@@ -234,6 +240,28 @@ async function setActive(args: string[], isActive: boolean) {
         isActive
             ? `${tenant.name} aktif edildi (${tenant._count.users} kişi).`
             : `${tenant.name} pasife alındı; ${tenant._count.users} kişinin girişi kapandı.`,
+    );
+}
+
+function describeLists(lists: DefaultListCounts): string {
+    return [
+        `${lists.visitPurposes} ziyaret amacı`,
+        `${lists.shipmentCarriers} kargo firması`,
+        `${lists.packageTypes} paket türü`,
+        `${lists.assetCategories} demirbaş kategorisi`,
+    ].join(", ");
+}
+
+/** Önceden açılmış firmaya başlangıç listelerinde eksik olanları ekler */
+async function defaultLists(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const lists = await createDefaultLists(tenant.id);
+    const total = lists.visitPurposes + lists.shipmentCarriers + lists.packageTypes + lists.assetCategories;
+    console.log(
+        total > 0
+            ? `${tenant.name} başlangıç listelerine eklendi: ${describeLists(lists)}.`
+            : `${tenant.name} başlangıç listelerinde eksik yok.`,
     );
 }
 
@@ -587,6 +615,8 @@ async function main() {
             return qr(args);
         case "admin-yetkileri":
             return adminPermissions(args);
+        case "baslangic-listeleri":
+            return defaultLists(args);
         case "set-mail":
             return setMail(args);
         case "mail":
