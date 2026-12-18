@@ -29,6 +29,8 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "Customer",
     "CustomerImport",
     "Vehicle",
+    "OfferArea",
+    "Offer",
     "SignatureSettings",
     "TenantMailSettings",
     "TenantDisclosure",
@@ -118,6 +120,23 @@ export const TENANT_RELATION_SCOPES: Readonly<
     VehicleServiceHold: (tenantId) => ({ vehicle: { tenantId } }),
     DailyEntry: (tenantId) => ({ user: { tenantId } }),
     DailyEntryReminder: (tenantId) => ({ user: { tenantId } }),
+
+    // Satış ziyaretleri: ziyaret satışçıya, ekleri ziyarete bağlı
+    SalesVisit: (tenantId) => ({ rep: { tenantId } }),
+    SalesVisitAttachment: (tenantId) => ({ visit: { rep: { tenantId } } }),
+    SalesVisitDay: (tenantId) => ({ user: { tenantId } }),
+    SalesVisitReminder: (tenantId) => ({ user: { tenantId } }),
+
+    // Check-Up: form, açan kişinin firmasına; rapor dosyaları forma bağlı
+    Checkup: (tenantId) => ({ createdBy: { tenantId } }),
+    CheckupReportFile: (tenantId) => ({ checkup: { createdBy: { tenantId } } }),
+    CheckupReportApproval: (tenantId) => ({ checkup: { createdBy: { tenantId } } }),
+
+    // Teklifler: tür alana, şablon türe, sözleşme ve hareketler teklife bağlı
+    OfferType: (tenantId) => ({ area: { tenantId } }),
+    OfferTemplate: (tenantId) => ({ type: { area: { tenantId } } }),
+    OfferContract: (tenantId) => ({ offer: { tenantId } }),
+    OfferEvent: (tenantId) => ({ offer: { tenantId } }),
 };
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([

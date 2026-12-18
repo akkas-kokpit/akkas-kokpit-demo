@@ -59,6 +59,7 @@ import {
   removeOfferFile,
   saveOfferFile,
 } from "../utils/offer/storage.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 export type OfferViewer = { id: number; permissions: Permission[] };
 
@@ -399,7 +400,8 @@ export class OfferService {
         select: { code: true, nextNumber: true },
       });
       const number = `${this.yearPrefix(area.code)}${area.nextNumber - 1}`;
-      const taken = await tx.offer.findUnique({ where: { number }, select: { id: true } });
+      // Numara firma içinde tekil; firma koşulu otomatik filtreden gelir
+      const taken = await tx.offer.findFirst({ where: { number }, select: { id: true } });
       if (!taken) return number;
     }
     throw new Error("Boş teklif numarası bulunamadı.");
@@ -539,6 +541,7 @@ export class OfferService {
 
         const created = await tx.offer.create({
           data: {
+            tenantId: requireTenantId(),
             number,
             areaId: type.areaId,
             typeId: type.id,
@@ -594,12 +597,12 @@ export class OfferService {
         const template = templates.find((t) => t.kind === CONTRACT_TEMPLATE[kind]);
         return template
           ? {
-              kind,
-              label: template.label ?? DEFAULT_LABELS[template.kind] ?? "Sözleşme",
-              fields: detailFieldsOf(template.tags).filter(
-                (tag) => tag === "kisi_araligi" || tag === "ilave_kisi_fiyati",
-              ),
-            }
+            kind,
+            label: template.label ?? DEFAULT_LABELS[template.kind] ?? "Sözleşme",
+            fields: detailFieldsOf(template.tags).filter(
+              (tag) => tag === "kisi_araligi" || tag === "ilave_kisi_fiyati",
+            ),
+          }
           : null;
       })
       .filter((option) => option !== null);
@@ -653,17 +656,17 @@ export class OfferService {
         : null,
       contract: offer.contract
         ? {
-            kind: offer.contract.kind,
-            label: offer.contract.template.label ?? "Sözleşme",
-            details: (offer.contract.details as OfferDetails | null) ?? null,
-            customerName: offer.contract.customerName,
-            customerAddress: offer.contract.customerAddress,
-            price: offer.contract.price,
-            contractDate: fromDateOnly(offer.contract.contractDate),
-            templateFileName: offer.contract.template.fileName,
-            createdBy: fullName(offer.contract.createdBy),
-            updatedAt: offer.contract.updatedAt.toISOString(),
-          }
+          kind: offer.contract.kind,
+          label: offer.contract.template.label ?? "Sözleşme",
+          details: (offer.contract.details as OfferDetails | null) ?? null,
+          customerName: offer.contract.customerName,
+          customerAddress: offer.contract.customerAddress,
+          price: offer.contract.price,
+          contractDate: fromDateOnly(offer.contract.contractDate),
+          templateFileName: offer.contract.template.fileName,
+          createdBy: fullName(offer.contract.createdBy),
+          updatedAt: offer.contract.updatedAt.toISOString(),
+        }
         : null,
       contractOptions,
       extras,
@@ -672,10 +675,10 @@ export class OfferService {
       isActive: offer.deactivatedAt === null,
       deactivation: offer.deactivatedAt
         ? {
-            at: offer.deactivatedAt.toISOString(),
-            by: offer.deactivatedBy ? fullName(offer.deactivatedBy) : null,
-            reason: offer.deactivationReason,
-          }
+          at: offer.deactivatedAt.toISOString(),
+          by: offer.deactivatedBy ? fullName(offer.deactivatedBy) : null,
+          reason: offer.deactivationReason,
+        }
         : null,
       canDeactivate: offer.deactivatedAt === null && canToggleActive(viewer, offer),
       canReactivate: offer.deactivatedAt !== null && canToggleActive(viewer, offer),
@@ -1236,11 +1239,11 @@ export class OfferService {
               label: current?.label ?? DEFAULT_LABELS[kind] ?? null,
               current: current
                 ? {
-                    id: current.id,
-                    fileName: current.fileName,
-                    uploadedAt: current.createdAt.toISOString(),
-                    uploadedBy: current.uploadedBy ? fullName(current.uploadedBy) : null,
-                  }
+                  id: current.id,
+                  fileName: current.fileName,
+                  uploadedAt: current.createdAt.toISOString(),
+                  uploadedBy: current.uploadedBy ? fullName(current.uploadedBy) : null,
+                }
                 : null,
               previousCount: Math.max(0, list.length - 1),
             };
@@ -1281,6 +1284,7 @@ export class OfferService {
     try {
       await prisma.offerArea.create({
         data: {
+          tenantId: requireTenantId(),
           name: input.name,
           code: input.code,
           startNumber: input.startNumber,
@@ -1307,10 +1311,10 @@ export class OfferService {
           isActive: input.isActive,
           ...(input.startNumber !== undefined
             ? {
-                startNumber: input.startNumber,
-                // Sıra geriye alınmaz: daha önce verilen numaralar tekrar çıkmasın
-                nextNumber: Math.max(area.nextNumber, input.startNumber),
-              }
+              startNumber: input.startNumber,
+              // Sıra geriye alınmaz: daha önce verilen numaralar tekrar çıkmasın
+              nextNumber: Math.max(area.nextNumber, input.startNumber),
+            }
             : {}),
         },
       });

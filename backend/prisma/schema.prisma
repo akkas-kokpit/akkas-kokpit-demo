@@ -876,6 +876,9 @@ model Tenant {
 
   vehicles Vehicle[]
 
+  offerAreas OfferArea[]
+  offers     Offer[]
+
   signatureSettings SignatureSettings?
   mailSettings      TenantMailSettings?
   disclosures       TenantDisclosure[]
@@ -2327,9 +2330,12 @@ model AuditLog {
 /// Sıra yıl değişince sıfırlanmaz; elle girilmiş numaralar atlanır.
 model OfferArea {
   id          Int         @id @default(autoincrement())
-  name        String      @unique
+  /// Alanın firması (ad ve kod firma içinde tekil)
+  tenantId    Int
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
   /// Teklif numarasındaki kod (KVK)
-  code        String      @unique
+  code        String
   /// İlk teklifin sıra numarası
   startNumber Int         @default(10000)
   /// Sıradaki teklifin sıra numarası
@@ -2340,6 +2346,9 @@ model OfferArea {
   updatedAt   DateTime    @updatedAt
   types       OfferType[]
   offers      Offer[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, code])
 }
 
 /// Fiyatın teklifte nasıl yazıldığı
@@ -2408,8 +2417,11 @@ enum OfferStatus {
 
 model Offer {
   id              Int            @id @default(autoincrement())
-  /// 2026KVK10000. Elle değiştirilebilir, tekrar edemez.
-  number          String         @unique
+  /// Teklifin firması
+  tenantId        Int
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// 2026KVK10000. Elle değiştirilebilir, firma içinde tekrar edemez.
+  number          String
   areaId          Int
   typeId          Int
   templateId      Int
@@ -2450,6 +2462,8 @@ model Offer {
   deactivatedBy User?          @relation("OfferDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
   contract      OfferContract?
   events        OfferEvent[]
+
+  @@unique([tenantId, number])
 
   @@index([createdById, createdAt])
   @@index([status])
