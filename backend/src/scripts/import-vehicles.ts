@@ -1,4 +1,10 @@
+/**
+ * Akkaş araç listesini ekler. Kullanım:
+ *   npx tsx src/scripts/import-vehicles.ts --firma <kısa-ad>
+ * Sadece ekler: firmada aynı plaka varsa atlar.
+ */
 import { prisma } from "../config/env.js";
+import { requireTenantId, runWithTenant } from "../utils/tenant-context.js";
 
 const vehicles = [
   ["34 FR 0794", "Fiat Fiorino"],
@@ -43,6 +49,21 @@ async function main() {
   const target = new URL(databaseUrl);
   console.log(`Hedef: ${target.host}${target.pathname}`);
 
+  const args = process.argv.slice(2);
+  const firmaIndex = args.indexOf("--firma");
+  const slug = firmaIndex >= 0 ? args[firmaIndex + 1]?.trim().toLowerCase() : undefined;
+  if (!slug) throw new Error("Firma seçilmedi: --firma <kısa-ad> ekleyin (ör. --firma demo).");
+  const tenant = await prisma.tenant.findUnique({ where: { slug } });
+  if (!tenant) throw new Error(`"${slug}" kısa adlı firma bulunamadı.`);
+  console.log(`Firma: ${tenant.name}`);
+
+  // Bütün okuma ve yazmalar seçilen firmanın içinde
+  await runWithTenant(tenant.id, addVehicles);
+}
+
+async function addVehicles(): Promise<void> {
+  const tenantId = requireTenantId();
+
   const existing = await prisma.vehicle.findMany({
     select: { plate: true },
   });
@@ -54,6 +75,7 @@ async function main() {
   const data = vehicles
     .filter(([plate]) => !existingPlates.has(normalizePlate(plate)))
     .map(([plate, brandModel]) => ({
+      tenantId,
       plate,
       brandModel,
       usageType: null,

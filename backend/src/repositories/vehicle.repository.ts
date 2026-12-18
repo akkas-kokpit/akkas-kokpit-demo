@@ -5,6 +5,7 @@ import type {
   VehicleUsage,
   VehicleLocation,
 } from "../generated/prisma/client.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 const currentAssignmentSelect = {
   id: true,
@@ -57,7 +58,8 @@ export class VehicleRepository {
   }
 
   findByPlate(plate: string) {
-    return prisma.vehicle.findUnique({ where: { plate } });
+    // Plaka firma içinde tekil; firma koşulu otomatik filtreden gelir
+    return prisma.vehicle.findFirst({ where: { plate } });
   }
 
   create(data: {
@@ -68,7 +70,7 @@ export class VehicleRepository {
     city: string | null;
   }): Promise<VehicleWithCurrentAssignment> {
     return prisma.vehicle.create({
-      data,
+      data: { ...data, tenantId: requireTenantId() },
       include: currentAssignmentInclude(new Date()),
     });
   }

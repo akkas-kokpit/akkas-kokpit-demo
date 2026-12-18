@@ -28,6 +28,7 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "Announcement",
     "Customer",
     "CustomerImport",
+    "Vehicle",
     "SignatureSettings",
     "TenantMailSettings",
     "TenantDisclosure",
@@ -96,6 +97,27 @@ export const TENANT_RELATION_SCOPES: Readonly<
     // Cari: firma kişileri bağlı olduğu cariye bağlı
     CustomerContact: (tenantId) => ({ customer: { tenantId } }),
     CustomerCode: (tenantId) => ({ customer: { tenantId } }),
+
+    // Araçlar: araca bağlı kayıtlar araç üzerinden, kişiye bağlı olanlar kişi üzerinden
+    VehicleAssignment: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleAssignmentPassenger: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
+    AssignmentDayPassenger: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
+    VehicleAssignmentTeam: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
+    AssignmentEvent: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
+    DailyVehicleManagerNote: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
+    DailyVehicleManagerNoteHistory: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
+    VehicleRequest: (tenantId) => ({ requester: { tenantId } }),
+    VehiclePolicy: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleTax: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleMaintenance: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleInspection: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleTollTag: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleFuelProfile: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleTireProfile: (tenantId) => ({ vehicle: { tenantId } }),
+    VehicleTireChange: (tenantId) => ({ profile: { vehicle: { tenantId } } }),
+    VehicleServiceHold: (tenantId) => ({ vehicle: { tenantId } }),
+    DailyEntry: (tenantId) => ({ user: { tenantId } }),
+    DailyEntryReminder: (tenantId) => ({ user: { tenantId } }),
 };
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([

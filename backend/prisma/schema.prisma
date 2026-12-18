@@ -320,7 +320,11 @@ model AuthSession {
 
 model Vehicle {
   id         Int              @id @default(autoincrement())
-  plate      String           @unique
+  /// Aracın hangi Koqpit firmasına ait olduğu
+  tenantId   Int
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Plaka firma içinde tekil
+  plate      String
   brandModel String
   usageType  VehicleUsage?
   location   VehicleLocation?
@@ -344,6 +348,9 @@ model Vehicle {
   serviceHolds VehicleServiceHold[]
   dailyEntries DailyEntry[]
   dailyReports DailyReport[]
+
+  @@unique([tenantId, plate])
+  @@index([tenantId])
 }
 
 model VehicleAssignment {
@@ -866,6 +873,8 @@ model Tenant {
 
   customers       Customer[]
   customerImports CustomerImport[]
+
+  vehicles Vehicle[]
 
   signatureSettings SignatureSettings?
   mailSettings      TenantMailSettings?
