@@ -4338,7 +4338,8 @@ model TenantDisclosure {
 
   @@unique([tenantId, version])
   @@index([tenantId, createdAt])
-=======
+}
+
 /**
  * ================================================================
  * Proje yönetimi
