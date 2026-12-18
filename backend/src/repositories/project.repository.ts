@@ -10,6 +10,7 @@ import {
   collectPermissions,
   PERMISSION_SOURCES,
 } from "../utils/effective-permissions.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 /** Kişi bilgisi: ad, unvan ve şirket (kişi kartından) */
 export const projectPersonSelect = {
@@ -216,7 +217,8 @@ export class ProjectRepository {
   }
 
   findProjectByKey(key: string) {
-    return prisma.project.findUnique({ where: { key }, select: { id: true } });
+    // Kod firma içinde tekil; firma koşulu otomatik filtreden gelir
+    return prisma.project.findFirst({ where: { key }, select: { id: true } });
   }
 
   /* ---------------- Proje yazma ---------------- */
@@ -231,6 +233,7 @@ export class ProjectRepository {
   }) {
     return prisma.project.create({
       data: {
+        tenantId: requireTenantId(),
         key: input.key,
         name: input.name,
         description: input.description,

@@ -34,6 +34,7 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "KpiPeriod",
     "PerformanceCompetency",
     "PerformanceSetting",
+    "Project",
     "SignatureSettings",
     "TenantMailSettings",
     "TenantDisclosure",
@@ -109,6 +110,17 @@ export const TENANT_RELATION_SCOPES: Readonly<
     WorkTaskComment: (tenantId) => ({ task: { createdBy: { tenantId } } }),
     WorkTaskEvent: (tenantId) => ({ task: { createdBy: { tenantId } } }),
     WorkTaskView: (tenantId) => ({ task: { createdBy: { tenantId } } }),
+
+    // Proje yönetimi: üye, ekip, etiket ve görev projeye; görevin alt kayıtları göreve bağlı
+    ProjectMember: (tenantId) => ({ project: { tenantId } }),
+    ProjectTeam: (tenantId) => ({ project: { tenantId } }),
+    ProjectLabel: (tenantId) => ({ project: { tenantId } }),
+    Task: (tenantId) => ({ project: { tenantId } }),
+    TaskLabel: (tenantId) => ({ task: { project: { tenantId } } }),
+    TaskComment: (tenantId) => ({ task: { project: { tenantId } } }),
+    TaskAttachment: (tenantId) => ({ task: { project: { tenantId } } }),
+    TaskEvent: (tenantId) => ({ task: { project: { tenantId } } }),
+    TaskView: (tenantId) => ({ task: { project: { tenantId } } }),
 
     // Araçlar: araca bağlı kayıtlar araç üzerinden, kişiye bağlı olanlar kişi üzerinden
     VehicleAssignment: (tenantId) => ({ vehicle: { tenantId } }),

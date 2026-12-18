@@ -891,6 +891,8 @@ model Tenant {
   performanceCompetencies PerformanceCompetency[]
   performanceSetting     PerformanceSetting?
 
+  projects Project[]
+
   signatureSettings SignatureSettings?
   mailSettings      TenantMailSettings?
   disclosures       TenantDisclosure[]
@@ -4434,8 +4436,11 @@ enum TaskEventType {
 /// Proje. Görev numaraları proje kodundan üretilir: WEB-12
 model Project {
   id          Int           @id @default(autoincrement())
+  /// Projenin firması (kod firma içinde tekil)
+  tenantId    Int
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   /// Kısa kod (büyük harf, 2-10 karakter); oluşturulduktan sonra değişmez
-  key         String        @unique
+  key         String
   name        String
   description String?
   status      ProjectStatus @default(ACTIVE)
@@ -4454,6 +4459,7 @@ model Project {
   /// Görev Yönetimi'nde bu projeyle ilişkilendirilen görevler (isteğe bağlı)
   workTasks WorkTask[]
 
+  @@unique([tenantId, key])
   @@index([status])
 }
 
