@@ -480,7 +480,7 @@ export class LeaveNotifier {
     <!-- Üst bant -->
     <tr><td bgcolor="#0b3b47" style="background:#0b3b47;padding:18px 28px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-        <td style="${font};font-size:15px;font-weight:800;letter-spacing:3px;color:#ffffff">AKKAŞ <span style="color:#5eead4">KOKPİT</span></td>
+        <td style="${font};font-size:15px;font-weight:800;letter-spacing:3px;color:#ffffff">KO<span style="color:#5eead4">QP</span>İT</td>
         <td align="right" style="${font};font-size:12px;color:#99f6e4">İzin bildirimi</td>
       </tr></table>
     </td></tr>
