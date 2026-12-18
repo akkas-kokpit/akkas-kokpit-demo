@@ -879,6 +879,10 @@ model Tenant {
   offerAreas OfferArea[]
   offers     Offer[]
 
+  kpiPeriods             KpiPeriod[]
+  performanceCompetencies PerformanceCompetency[]
+  performanceSetting     PerformanceSetting?
+
   signatureSettings SignatureSettings?
   mailSettings      TenantMailSettings?
   disclosures       TenantDisclosure[]
@@ -2770,6 +2774,9 @@ model KpiDefinition {
 model KpiPeriod {
   personnelSnapshots KpiPersonnelSnapshot[]
   id                 Int                    @id @default(autoincrement())
+  /// Dönemin firması (tarihler firma içinde tekil)
+  tenantId           Int
+  tenant             Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   name               String
   type               KpiPeriodType          @default(MONTHLY)
   startDate          DateTime               @db.Date
@@ -2789,7 +2796,7 @@ model KpiPeriod {
   personalKpiResults   PersonalKpiResult[]
   developmentGoals     DevelopmentGoal[]
 
-  @@unique([startDate, endDate])
+  @@unique([tenantId, startDate, endDate])
   @@index([status])
 }
 
@@ -2899,6 +2906,9 @@ enum PerformanceReviewStatus {
 /// Değerlendirme formundaki yetkinlik (1-5 puanlanır). Silinmez, pasife alınır.
 model PerformanceCompetency {
   id            Int      @id @default(autoincrement())
+  /// Yetkinliğin firması: her firma kendi formunu kurar
+  tenantId      Int
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   name          String
   description   String?
   /// Hangi formlarda sorulur
@@ -2924,6 +2934,7 @@ model PerformanceCompetency {
   departmentAnswers DepartmentRatingAnswer[]
 
   @@index([isActive, sortOrder])
+  @@index([tenantId])
 }
 
 /// Bir dönemde bir kişinin bir kişi tarafından değerlendirilmesi
@@ -3164,11 +3175,12 @@ model DevelopmentGoal {
   @@index([userId, periodId])
 }
 
-/// Karne ağırlıkları ve kurallar (tek satır, id = 1)
+/// Karne ağırlıkları ve kurallar: firma başına bir satır
 model PerformanceSetting {
-  id                 Int           @id @default(1)
+  tenantId           Int           @id
+  tenant             Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   /// Genel puandaki paylar (%). Verisi olmayan bileşen düşülür, kalanlar oranlanır.
-  kpiWeight          Int           @default(40)
+  kpiWeight          Int           @default(30)
   managerWeight      Int           @default(40)
   peerWeight         Int           @default(20)
   selfWeight         Int           @default(0)

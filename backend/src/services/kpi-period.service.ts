@@ -4,6 +4,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import {
   kpiRepository,
 } from "../repositories/kpi.repository.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 export interface CreateKpiPeriodInput {
   name: string;
@@ -98,6 +99,7 @@ export class KpiPeriodService {
     try {
       return await prisma.kpiPeriod.create({
         data: {
+          tenantId: requireTenantId(),
           name: validated.name,
           startDate: validated.startDate,
           endDate: validated.endDate,

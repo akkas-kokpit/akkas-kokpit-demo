@@ -31,6 +31,9 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "Vehicle",
     "OfferArea",
     "Offer",
+    "KpiPeriod",
+    "PerformanceCompetency",
+    "PerformanceSetting",
     "SignatureSettings",
     "TenantMailSettings",
     "TenantDisclosure",
@@ -147,6 +150,26 @@ export const TENANT_RELATION_SCOPES: Readonly<
     ReportCommentSeen: (tenantId) => ({ report: { user: { tenantId } } }),
     ExternalReportActivity: (tenantId) => ({ user: { tenantId } }),
     DailyReportReminder: (tenantId) => ({ user: { tenantId } }),
+
+    // KPI ve performans: kişiye, döneme ya da ekibe bağlı kayıtlar
+    // (KpiDefinition ortak katalogdur, filtrelenmez)
+    KpiAssignment: (tenantId) => ({ user: { tenantId } }),
+    KpiEvaluation: (tenantId) => ({ user: { tenantId } }),
+    KpiEvaluationItem: (tenantId) => ({ evaluation: { user: { tenantId } } }),
+    KpiAdjustment: (tenantId) => ({ evaluation: { user: { tenantId } } }),
+    KpiPersonnelSnapshot: (tenantId) => ({ user: { tenantId } }),
+    KpiObligation: (tenantId) => ({ snapshot: { user: { tenantId } } }),
+    KpiWorkDay: (tenantId) => ({ snapshot: { user: { tenantId } } }),
+    KpiHistoricalChange: (tenantId) => ({ snapshot: { user: { tenantId } } }),
+    PerformanceReview: (tenantId) => ({ employee: { tenantId } }),
+    PerformanceReviewAnswer: (tenantId) => ({ review: { employee: { tenantId } } }),
+    DepartmentRating: (tenantId) => ({ period: { tenantId } }),
+    DepartmentRatingAnswer: (tenantId) => ({ rating: { period: { tenantId } } }),
+    DepartmentKpi: (tenantId) => ({ team: { tenantId } }),
+    DepartmentKpiResult: (tenantId) => ({ kpi: { team: { tenantId } } }),
+    PersonalKpi: (tenantId) => ({ user: { tenantId } }),
+    PersonalKpiResult: (tenantId) => ({ kpi: { user: { tenantId } } }),
+    DevelopmentGoal: (tenantId) => ({ user: { tenantId } }),
 };
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([
