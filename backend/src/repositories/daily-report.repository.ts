@@ -21,6 +21,7 @@ import {
   PERMISSION_SOURCES,
 } from "../utils/effective-permissions.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 const vehicleSummarySelect = {
   id: true,
@@ -303,14 +304,14 @@ export class DailyReportRepository {
       // Mail gibi: id yoksa yeni rapor/taslak açılır (günde birden fazla olabilir)
       const report = id
         ? await tx.dailyReport.update({
-            where: { id },
-            data: reportFields,
-            select: { id: true },
-          })
+          where: { id },
+          data: reportFields,
+          select: { id: true },
+        })
         : await tx.dailyReport.create({
-            data: reportFields,
-            select: { id: true },
-          });
+          data: reportFields,
+          select: { id: true },
+        });
 
       await tx.reportRecipient.deleteMany({
         where: { reportId: report.id },
@@ -1061,6 +1062,8 @@ export class DailyReportRepository {
         (r."userId" = ${userId}) AS "isMine"
       FROM "ReportComment" c
       JOIN "DailyReport" r ON r."id" = c."reportId"
+      -- Ham sorguya otomatik firma filtresi uygulanmaz: rapor bu firmadan olmalı
+      JOIN "User" ru ON ru."id" = r."userId" AND ru."tenantId" = ${requireTenantId()}
       LEFT JOIN "ReportCommentSeen" s
         ON s."reportId" = c."reportId" AND s."userId" = ${userId}
       WHERE (
@@ -1857,11 +1860,11 @@ export class DailyReportRepository {
     data:
       | { status: "CANCELLED"; ownerChangedAt: Date }
       | {
-          endDate: Date;
-          workDays: number;
-          originalEndDate: Date;
-          ownerChangedAt: Date;
-        },
+        endDate: Date;
+        workDays: number;
+        originalEndDate: Date;
+        ownerChangedAt: Date;
+      },
   ) {
     return prisma.userLeave.update({ where: { id }, data });
   }

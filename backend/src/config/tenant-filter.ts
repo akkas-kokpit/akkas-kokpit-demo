@@ -137,6 +137,16 @@ export const TENANT_RELATION_SCOPES: Readonly<
     OfferTemplate: (tenantId) => ({ type: { area: { tenantId } } }),
     OfferContract: (tenantId) => ({ offer: { tenantId } }),
     OfferEvent: (tenantId) => ({ offer: { tenantId } }),
+
+    // Günlük rapor: rapor yazana; ekler, okumalar, alıcılar ve yorumlar rapora bağlı
+    DailyReport: (tenantId) => ({ user: { tenantId } }),
+    ReportAttachment: (tenantId) => ({ report: { user: { tenantId } } }),
+    ReportRead: (tenantId) => ({ report: { user: { tenantId } } }),
+    ReportRecipient: (tenantId) => ({ report: { user: { tenantId } } }),
+    ReportComment: (tenantId) => ({ report: { user: { tenantId } } }),
+    ReportCommentSeen: (tenantId) => ({ report: { user: { tenantId } } }),
+    ExternalReportActivity: (tenantId) => ({ user: { tenantId } }),
+    DailyReportReminder: (tenantId) => ({ user: { tenantId } }),
 };
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([

@@ -744,10 +744,13 @@ export class DailyReportService {
         this.dailyReportRepository.findTeamManagersOf(userId),
       ]);
       const managerIds = new Set(managers.map((manager) => manager.id));
+      // Akkaş'ta yalnız adı listede olan Admin (Erkan Bey) gösterilir; listede
+      // kimse olmayan firmalarda (Loris vb.) firmanın bütün Admin'leri gösterilir.
+      const hasNamed = admins.some((admin) => isNoticeRecipient(admin.fullName));
       autoRecipients = admins.filter(
         (admin) =>
           admin.id !== userId &&
-          (isNoticeRecipient(admin.fullName) || managerIds.has(admin.id)),
+          (!hasNamed || isNoticeRecipient(admin.fullName) || managerIds.has(admin.id)),
       );
     }
 
