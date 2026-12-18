@@ -6,6 +6,8 @@ import type {
   CreateAssignmentInput,
   EndAssignmentInput,
   UpdateAssignmentInput,
+  UpdateReturnHoldInput,
+  CreateServiceHoldInput,
 } from "../types/assignment.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { AppError } from "../errors/app-error.js";
@@ -125,12 +127,110 @@ export class AssignmentController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+      const body = req.body;
+      // "Geçici geri al": dönüş günü ve neden (yalnızca metin kabul edilir)
+      const returnDate =
+        typeof body?.returnDate === "string" ? body.returnDate : undefined;
+      const reason =
+        typeof body?.reason === "string" ? body.reason.slice(0, 200) : null;
+
       const assignment = await this.assignmentService.end(
         actorIdOf(req),
         Number(req.params.id),
-        req.body?.mode,
+        body?.mode,
+        {
+          returnDate,
+          reason,
+          vehicleUnavailable: body?.vehicleUnavailable === true,
+        },
       );
       res.status(HTTP_STATUS.OK).json({ assignment });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** "Şimdi sahibine döndür": bekleyen dönüş kaydını hemen başlatır */
+  startNow = async (
+    req: Request<AssignmentParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const assignment = await this.assignmentService.startNow(
+        actorIdOf(req),
+        Number(req.params.id),
+      );
+      res.status(HTTP_STATUS.OK).json({ assignment });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Bekleyen dönüş kaydı: dönüş günü, açıklama, "araç kullanılamaz" */
+  updateReturnHold = async (
+    req: Request<AssignmentParams, unknown, UpdateReturnHoldInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const assignment = await this.assignmentService.updateReturnHold(
+        actorIdOf(req),
+        Number(req.params.id),
+        req.body ?? {},
+      );
+      res.status(HTTP_STATUS.OK).json({ assignment });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Seçili aralıktaki servis kayıtları (tamir, bakım) */
+  listServiceHolds = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const serviceHolds = await this.assignmentService.listServiceHolds(
+        String(req.query.from),
+        String(req.query.to),
+      );
+      res.status(HTTP_STATUS.OK).json({ serviceHolds });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Aracı servise al */
+  createServiceHold = async (
+    req: Request<Record<string, never>, unknown, CreateServiceHoldInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const serviceHold = await this.assignmentService.createServiceHold(
+        actorIdOf(req),
+        req.body,
+      );
+      res.status(HTTP_STATUS.CREATED).json({ serviceHold });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** "Servisten döndü" */
+  endServiceHold = async (
+    req: Request<AssignmentParams>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const serviceHold = await this.assignmentService.endServiceHold(
+        actorIdOf(req),
+        Number(req.params.id),
+      );
+      res.status(HTTP_STATUS.OK).json({ serviceHold });
     } catch (error) {
       next(error);
     }

@@ -27,7 +27,12 @@ import {
   REQUESTS_CHANGED_EVENT,
 } from "@/lib/requests";
 import {
+  fetchProjectBadgeCount,
+  PROJECTS_CHANGED_EVENT,
+} from "@/lib/projects";
+import {
   fetchUnreadVisitCount,
+  fetchUnsentDays,
   VISITS_CHANGED_EVENT,
 } from "@/lib/sales-visits";
 import {
@@ -54,6 +59,7 @@ import {
   fetchVehicleAlerts,
   VEHICLE_RECORDS_CHANGED,
 } from "@/lib/vehicle-records";
+import { fetchPendingReplyCount, RECEIVABLES_CHANGED_EVENT } from "@/lib/receivables";
 import {
   fetchUnseenLateAlertCount,
   LATE_ALERTS_CHANGED_EVENT,
@@ -142,8 +148,20 @@ async function loadNewVisits(): Promise<number> {
   return fetchUnreadVisitCount().catch(() => 0);
 }
 
+/** Müşteri Ziyaret Raporum: ziyaret girilip gönderilmemiş günler (yetkisi yoksa 0) */
+async function loadUnsentVisitDays(): Promise<number> {
+  return fetchUnsentDays()
+    .then((days) => days.length)
+    .catch(() => 0);
+}
+
 async function loadRequests(): Promise<number> {
   return fetchRequestBadgeCount().catch(() => 0);
+}
+
+/** Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler */
+async function loadProjectTasks(): Promise<number> {
+  return fetchProjectBadgeCount().catch(() => 0);
 }
 
 /** 15 gün içinde biten poliçe, vergi, muayene (izni yoksa 0) */
@@ -161,6 +179,11 @@ async function loadLateAlerts(): Promise<number> {
 /** KİS: okunmamış mesajlar */
 async function loadUnreadChat(): Promise<number> {
   return fetchChatUnreadCount().catch(() => 0);
+}
+
+/** Cari Borçlar: işlenmemiş WhatsApp cevabı (yetkisi yoksa 0) */
+async function loadPendingReceivableReplies(): Promise<number> {
+  return fetchPendingReplyCount().catch(() => 0);
 }
 
 type BadgeDef = {
@@ -182,10 +205,15 @@ type BadgeDef = {
  * - İzin Talepleri (yönetici): ekibinde yeni onaylanan izinler. Anahtardaki
  *   "?izinli=1" menüde rozet çıkmasın diye (menüde bekleyen talepler sayılır).
  * - Müşteri ziyaret raporları: yöneticinin henüz açmadığı ziyaretler
+ * - Müşteri Ziyaret Raporum: ziyaret girilip "Günü kapat ve gönder" denmemiş
+ *   günler (geçmiş günler hemen, bugün 18:30'dan sonra)
  * - Talepler: bana atanmış açık talepler (+ yöneticiye atanmamış yeni talepler)
+ * - Görevlerim: bana atanmış ya da açtığım açık görevlerde görmediğim hareketler
+ *   (yeni atama, yorum, durum değişikliği…)
  *   + ilgili olduğum taleplerdeki okunmamış yanıtlar
  * - Yaklaşanlar: 15 gün içinde biten poliçe, vergi, muayene
  * - KİS: okunmamış mesajlar
+ * - Cari Borçlar: işlenmemiş WhatsApp cevabı olan numaralar (yetkisi olmayana 0)
  *
  * Bildirimler sayfası ve menüdeki "Bildirimler" toplamı da bu listeden beslenir:
  * buraya eklenen her kaynak orada kendiliğinden görünür.
@@ -231,13 +259,13 @@ const BADGES: Record<string, BadgeDef> = {
     load: loadLeaveInfo,
     events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "yeni onaylanan izin",
+    label: "izin bildirimi",
   },
   "/izin-talepleri?izinli=1": {
     load: loadTeamLeaveInfo,
     events: [LEAVES_CHANGED_EVENT, LEAVE_INFO_SEEN_EVENT],
     className: "bg-sky-500",
-    label: "ekibinde yeni onaylanan izin",
+    label: "ekibinden izin bildirimi",
   },
   "/izinler": {
     load: loadLeaveDecisions,
@@ -251,11 +279,23 @@ const BADGES: Record<string, BadgeDef> = {
     className: "bg-sky-500",
     label: "okunmamış müşteri ziyareti",
   },
+  "/satis-ziyaretlerim": {
+    load: loadUnsentVisitDays,
+    events: [VISITS_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "günün ziyaretleri gönderilmedi",
+  },
   "/talepler": {
     load: loadRequests,
     events: [REQUESTS_CHANGED_EVENT, REQUEST_SEEN_EVENT],
     className: "bg-sky-500",
     label: "ilgilenmeniz gereken talep ya da yeni yanıt",
+  },
+  "/gorevlerim": {
+    load: loadProjectTasks,
+    events: [PROJECTS_CHANGED_EVENT],
+    className: "bg-sky-500",
+    label: "görevinizde yeni hareket",
   },
   "/ziyaretciler": {
     load: loadExpectedVisitors,
@@ -298,6 +338,12 @@ const BADGES: Record<string, BadgeDef> = {
     events: [LATE_ALERTS_CHANGED_EVENT],
     className: "bg-amber-500",
     label: "geç kalma uyarısı",
+  },
+  "/cari-borclar": {
+    load: loadPendingReceivableReplies,
+    events: [RECEIVABLES_CHANGED_EVENT],
+    className: "bg-rose-500",
+    label: "bekleyen WhatsApp cevabı",
   },
   "/arac-yaklasanlar": {
     load: loadVehicleAlerts,
@@ -584,3 +630,4 @@ function CountBadge({
     </span>
   );
 }
+

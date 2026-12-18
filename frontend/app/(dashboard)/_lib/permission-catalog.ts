@@ -80,19 +80,24 @@ const ACTION_PERMISSIONS = {
     note: "Görüntüleme yetkisi bulunan performans sonuçlarını Excel veya PDF olarak aktarır.",
   },
   "receivables:send": {
-    label: "Tahsilat WhatsApp mesajı gönder (Kapso)",
+    label: "Tahsilat: WhatsApp yazışmaları ve mesaj gönder",
     group: "Tahsilat",
-    note: "Cari Borçlar'da \"Mesaj gidecek\" firmalara Kapso üzerinden WhatsApp şablonu gönderme ve gelen cevapları \"işlendi\" olarak işaretleme",
+    note: "Yalnız görebildiği firmalarda: WhatsApp sekmesi ve cevapları görür, şablon mesaj gönderir, Koqpit'ten cevap yazar, arama sonucu girer. Bu yetki yoksa WhatsApp sekmesi, cevaplar ve WhatsApp bildirimleri hiç görünmez",
   },
   "receivables:manage": {
-    label: "Tahsilat ayarı, hatırlatma ve aylık tutar gir",
+    label: "Tahsilat: firma ayarı, hatırlatma ve kurallar",
     group: "Tahsilat",
-    note: "Cari Borçlar'da firmaya mesaj gönderme / sadece aransın ayarı, müşterinin istediği tarihte hatırlatma ve ödeme sözü, aylık fatura tutarı ve kural rakamları (5.000 TL, 3 ay)",
+    note: "Yalnız görebildiği firmalarda: mesaj gitmesin / sadece aransın ayarı, hatırlatma günü, aylık fatura tutarı. Kural rakamları (5.000 TL, 3 ay) da bu yetkiyle değişir",
   },
   "receivables:import": {
-    label: "Cari borç Excel'i yükle (DİA)",
+    label: "Tahsilat: DİA Excel'i yükle",
     group: "Tahsilat",
-    note: "Cari Borçlar sayfasında DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+    note: "Cari Borçlar'da DİA bakiye Excel'ini yükleme. Sayfayı açmak için \"Cari borçları görüntüle\" de verilmeli",
+  },
+  "receivables:view-all": {
+    label: "Tahsilat: tüm firmaları gör, ata ve taşı",
+    group: "Tahsilat",
+    note: "Cari Borçlar'da bütün firmaları görür, Tahsilat Takibi'ni kişilere atar, firmaları başka tahsilata taşır. Bu yetki yoksa kişi yalnız kendisine atanan firmaları görür",
   },
 
   "assets:edit": {
@@ -185,6 +190,17 @@ const ACTION_PERMISSIONS = {
     note: "Tüm talepleri görür; kişiye atar, durumunu ve aciliyetini değiştirir, iç not yazar, Excel'e aktarır. Kimseye gönderilmeyen talepler bu kişilere düşer ve e-postayla bildirilir",
   },
 
+  "projects:create": {
+    label: "Proje oluştur",
+    group: "Proje Yönetimi",
+    note: "Projeler sayfasındaki “Yeni proje” butonu. Projeyi açan kişi projenin yöneticisi olur",
+  },
+  "projects:admin": {
+    label: "Tüm projeleri yönet",
+    group: "Proje Yönetimi",
+    note: "Üyesi olmasa da bütün projeleri görür ve her projede yönetici yetkisiyle çalışır (üyeler, ekipler, etiketler, arşiv)",
+  },
+
   "offers:view-all": {
     label: "Tüm teklifleri görüntüle",
     group: "Müşteri ziyaretleri",
@@ -204,7 +220,7 @@ const ACTION_PERMISSIONS = {
   "companies:suggest": {
     label: "Firma adı önerilerini görüntüle",
     group: "Genel",
-    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez",
+    note: "Firma adı yazılan formlarda (müşteri ziyareti, Check-Up, teklif) cari listesi ve yetkililerin eklediği firmalar önerilir; firma seçilince adres, çalışan sayısı ve görüşülen kişiler doldurulur. Listede olmayan firmayı yazıp kaydederse firma listeye eklenir. Bu izni olmayan kişi sadece kendi önceki kayıtlarındaki firmaları görür ve firma ekleyemez. Ziyaret notları ve Check-Up cevapları gelmez. Ekip rolünden gelmez: kişiye ya da kişinin kendi rolüne verilmelidir. Teklif hazırlama izni tek başına firma listesini açmaz",
   },
 } satisfies Record<string, PermissionInfo>;
 
@@ -239,6 +255,10 @@ const PAGE_NOTES: Partial<Record<PagePermission, string>> = {
     "Herkesin izinlerini görür ve Excel'e aktarır; onaylanan izinler zilinde bilgi olarak görünür. İzin onaylamaz (onay ekip yöneticisinde, yöneticisi olmayanlarınki \"Yöneticisi olmayanların izinlerini onayla\" yetkisinde)",
   "requests:view":
     "Talep açar; kendi açtığı ve kendisine atanan talepleri görür. Tüm talepleri yönetmek için \"Talepleri yönet\" de verilmeli",
+  "projects:report":
+    "Proje Raporu sayfasını açar: bütün projelerde kişilerin açık, geciken ve tamamlanan görevleri, aylık görev takvimi ve proje durumları. Bütün projeleri salt okunur görür; görevlere girebilmesi için ayrıca Proje Yönetimi izni gerekir",
+  "projects:view":
+    "Projeler ve Görevlerim sayfalarını açar; yalnızca üyesi olduğu (tek tek ya da ekibi üzerinden eklendiği) projeleri görür. Proje içinde yönetici mi üye mi olacağı projenin Üyeler bölümünden seçilir",
   "my-vehicle-requests:view":
     "Araç talebi açar, talebinin sonucunu görür ve bekleyen talebini geri çeker",
   "leave-requests:view":

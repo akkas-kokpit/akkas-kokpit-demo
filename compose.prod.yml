@@ -48,12 +48,15 @@ services:
       # Teşvik Kokpit / OSGB'den gelen kayıtlar için anahtarlar (boşsa kapalı)
       TESVIK_INTEGRATION_API_KEY: "${TESVIK_INTEGRATION_API_KEY:-}"
       OSGB_INTEGRATION_API_KEY: "${OSGB_INTEGRATION_API_KEY:-}"
+      # OSGB aksiyon raporu (günlük rapora OSGB hareketleri). Boşsa kapalı.
+      OSGB_API_BASE_URL: "${OSGB_API_BASE_URL:-}"
+      OSGB_API_USERNAME: "${OSGB_API_USERNAME:-}"
+      OSGB_API_PASSWORD: "${OSGB_API_PASSWORD:-}"
       # Kapso (WhatsApp tahsilat). Boşsa gönderim kapalı kalır.
       KAPSO_API_KEY: "${KAPSO_API_KEY:-}"
       KAPSO_PHONE_NUMBER_ID: "${KAPSO_PHONE_NUMBER_ID:-}"
       KAPSO_WEBHOOK_SECRET: "${KAPSO_WEBHOOK_SECRET:-}"
-      KAPSO_TEMPLATE: "${KAPSO_TEMPLATE:-odeme_hatirlatma}"
-      KAPSO_REMINDER_TEMPLATE: "${KAPSO_REMINDER_TEMPLATE:-talep_uzerine_hatirlatma}"
+      KAPSO_TEMPLATES: "${KAPSO_TEMPLATES:-}"
       KAPSO_TEMPLATE_LANG: "${KAPSO_TEMPLATE_LANG:-tr}"
       # Telefon bildirimi (Web Push): npx web-push generate-vapid-keys
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
@@ -61,6 +64,14 @@ services:
       VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:bilgi@example.com}"
       DAILY_REPORT_REMINDERS: "${DAILY_REPORT_REMINDERS:-off}"
       DAILY_REPORT_REMINDER_HOUR: "${DAILY_REPORT_REMINDER_HOUR:-21}"
+      # Araç planı sabah hatırlatması (boşsa günlük rapor hatırlatmasını izler)
+      DAILY_ENTRY_REMINDERS: "${DAILY_ENTRY_REMINDERS:-}"
+      DAILY_ENTRY_REMINDER_HOUR: "${DAILY_ENTRY_REMINDER_HOUR:-9}"
+      # Gönderilmemiş müşteri ziyareti hatırlatması (telefon bildirimi, varsayılan kapalı)
+      SALES_VISIT_REMINDERS: "${SALES_VISIT_REMINDERS:-off}"
+      SALES_VISIT_REMINDER_TIME: "${SALES_VISIT_REMINDER_TIME:-18:30}"
+      # Doluysa bütün WhatsApp mesajları yalnız bu numaraya gider (deneme)
+      KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
       # E-posta. MAIL_ENABLED=false iken hiç e-posta gönderilmez.
       MAIL_ENABLED: "${MAIL_ENABLED:-false}"
       SMTP_HOST: "${SMTP_HOST:-}"

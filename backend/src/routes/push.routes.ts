@@ -2,6 +2,8 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { z } from "zod";
 
 import { prisma } from "../config/env.js";
+import { AuditAction, AuditModule } from "../generated/prisma/client.js";
+import { writeAudit } from "../utils/audit.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { authenticate } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
@@ -11,6 +13,11 @@ import {
   saveSubscription,
   sendPushToUser,
 } from "../services/push.service.js";
+import {
+  dailyEntryReminderPayload,
+  todayPlateOf,
+} from "../services/daily-entry-reminders.js";
+import { todayInIstanbul } from "../utils/istanbul-date.js";
 
 /**
  * Telefon bildirimi (Web Push) abonelikleri. Ayrı izin gerekmez: telefonun
@@ -47,6 +54,32 @@ const statusBody = z.object({
 
 const userIdOf = (req: Request) => Number(req.user?.id);
 
+/** Kayıt geçmişi için kısa cihaz adı: "iPhone · Safari" */
+function deviceName(userAgent: string | undefined): string {
+  if (!userAgent) return "cihaz bilinmiyor";
+  const device = /iPhone/.test(userAgent)
+    ? "iPhone"
+    : /iPad/.test(userAgent)
+      ? "iPad"
+      : /Android/.test(userAgent)
+        ? "Android"
+        : /Windows/.test(userAgent)
+          ? "Windows"
+          : /Mac OS X/.test(userAgent)
+            ? "Mac"
+            : "Diğer";
+  const browser = /Edg\//.test(userAgent)
+    ? "Edge"
+    : /CriOS|Chrome\//.test(userAgent)
+      ? "Chrome"
+      : /FxiOS|Firefox\//.test(userAgent)
+        ? "Firefox"
+        : /Safari\//.test(userAgent)
+          ? "Safari"
+          : "Tarayıcı";
+  return `${device} · ${browser}`;
+}
+
 /** Sunucunun ortak anahtarı: null ise bildirim kurulmamış */
 pushRouter.get("/public-key", authenticate, (_req: Request, res: Response) => {
   res.status(HTTP_STATUS.OK).json({ publicKey: pushPublicKey() });
@@ -58,11 +91,22 @@ pushRouter.post(
   validate(subscriptionBody),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      // Uygulama her açılışta aboneliği tazeler; yalnız bu kişi için yeni cihaz loglanır
+      const existing = await prisma.pushSubscription
+        .findUnique({ where: { endpoint: req.body.endpoint }, select: { userId: true } })
+        .catch(() => null);
       await saveSubscription(
         userIdOf(req),
         req.body,
         req.get("user-agent") ?? null,
       );
+      if (existing?.userId !== userIdOf(req)) await writeAudit({
+        userId: userIdOf(req),
+        action: AuditAction.CREATE,
+        module: AuditModule.NOTIFICATION,
+        details: `Bildirimler bu cihazda açıldı (${deviceName(req.get("user-agent"))})`,
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);
@@ -77,6 +121,13 @@ pushRouter.delete(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await removeSubscription(userIdOf(req), req.body.endpoint);
+      await writeAudit({
+        userId: userIdOf(req),
+        action: AuditAction.DELETE,
+        module: AuditModule.NOTIFICATION,
+        details: `Bildirimler bu cihazda kapatıldı (${deviceName(req.get("user-agent"))})`,
+        ipAddress: req.ip,
+      });
       res.status(HTTP_STATUS.NO_CONTENT).send();
     } catch (error) {
       next(error);
@@ -116,22 +167,46 @@ pushRouter.post(
 );
 
 /**
- * Deneme: isteği yapan kişinin bildirim açık bütün cihazlarına, akşam
- * hatırlatmasıyla aynı bildirim gider (başkasına gitmez, kayıt tutulmaz).
- * Ekranda düğmesi yok; Postman vb. ile oturum anahtarıyla çağrılır.
+ * Deneme: isteği yapan kişinin bildirim açık bütün cihazlarına, gerçek
+ * hatırlatmayla aynı bildirim gider (başkasına gitmez, kayıt tutulmaz).
+ * Bildirim durumu sayfasındaki (/bildirim-durumu) düğmelerden çağrılır.
+ * - { type: "daily-report" } (varsayılan): akşam rapor hatırlatması
+ * - { type: "daily-entry" }: sabah araç planı hatırlatması (bugün aracı yoksa
+ *   plaka yerine "ARAÇ YOK" yazar)
  */
+const testBody = z.object({
+  body: z
+    .object({ type: z.enum(["daily-report", "daily-entry"]).optional() })
+    .optional()
+    .default({}),
+});
+
 pushRouter.post(
   "/test",
   authenticate,
+  validate(testBody),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const userId = userIdOf(req);
+      const type = (req.body as { type?: string } | undefined)?.type;
+
+      if (type === "daily-entry") {
+        const plate = (await todayPlateOf(userId)) ?? "ARAÇ YOK";
+        const result = await sendPushToUser(userId, {
+          ...dailyEntryReminderPayload(plate, todayInIstanbul()),
+          tag: "push-test-daily-entry",
+        });
+        res.status(HTTP_STATUS.OK).json(result);
+        return;
+      }
+
       const today = new Intl.DateTimeFormat("tr-TR", {
         timeZone: "Europe/Istanbul",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
       }).format(new Date());
-      const result = await sendPushToUser(userIdOf(req), {
+      const result = await sendPushToUser(userId, {
         title: "Günlük raporunuz ulaşmadı",
         body: `${today} tarihli günlük raporunuz henüz gönderilmedi. Göndermek için dokunun.`,
         url: "/my-report",

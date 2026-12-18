@@ -1,5 +1,6 @@
 import type { RequestRepository } from "../repositories/request.repository.js";
 import type { RequestNotifier } from "./request-notifications.js";
+import { forEachTenant } from "../utils/tenant-jobs.js";
 
 /** Hatırlatma kontrol aralığı */
 const CHECK_EVERY_MS = 15 * 60 * 1000;
@@ -27,20 +28,22 @@ export function startRequestReminders(
     running = true;
 
     try {
-      const now = new Date();
-      const soon = await repository.findDueSoon(now, new Date(now.getTime() + DUE_SOON_MS));
-      for (const { id } of soon) {
-        if (await repository.claimReminder(id, "dueSoonMailedAt")) {
-          await notifier.deadline(id, "soon");
+      await forEachTenant("talepler", async () => {
+        const now = new Date();
+        const soon = await repository.findDueSoon(now, new Date(now.getTime() + DUE_SOON_MS));
+        for (const { id } of soon) {
+          if (await repository.claimReminder(id, "dueSoonMailedAt")) {
+            await notifier.deadline(id, "soon");
+          }
         }
-      }
 
-      const overdue = await repository.findNewlyOverdue(now);
-      for (const { id } of overdue) {
-        if (await repository.claimReminder(id, "overdueMailedAt")) {
-          await notifier.deadline(id, "overdue");
+        const overdue = await repository.findNewlyOverdue(now);
+        for (const { id } of overdue) {
+          if (await repository.claimReminder(id, "overdueMailedAt")) {
+            await notifier.deadline(id, "overdue");
+          }
         }
-      }
+      });
     } catch (error) {
       console.error("[talepler] Hatırlatma kontrolü yapılamadı:", error);
     } finally {

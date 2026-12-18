@@ -24,7 +24,8 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body: data.body || "",
       icon: "/icons/qp-192.png",
-      badge: "/icons/qp-maskable-192.png",
+      // Android üst çubuğundaki küçük simge: saydam zeminli qp. Çoğu Android tek renk çizer.
+      badge: "/icons/qp-badge-96.png",
       tag: data.tag || undefined,
       renotify: !!data.tag,
       data: { url: data.url || "/" },

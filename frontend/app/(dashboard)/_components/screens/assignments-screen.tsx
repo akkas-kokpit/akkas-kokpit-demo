@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import {
   CarFront,
   ChevronDown,
+  Lock,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -22,13 +23,19 @@ import {
   cancelAssignment,
   dayRange,
   endAssignment,
+  endServiceHold,
   fetchAssignments,
+  fetchServiceHolds,
+  formatShort,
   fullName,
+  returnToOwnerNow,
   splitIso,
   statusOf,
   toIso,
+  serviceHoldEnd,
   todayInIstanbul,
   type Assignment,
+  type ServiceHold,
 } from "@/lib/assignments";
 import { addDays, formatDayLong } from "@/lib/daily-entries";
 import { fetchDailyReport, type DailyReport } from "@/lib/daily-reports";
@@ -54,11 +61,14 @@ import {
 import {
   computeAvailability,
   nextQuarter,
+  withDative,
   type DayAvailability,
 } from "./assignments/day-availability";
 import { FixedVehicleList } from "./assignments/fixed-vehicle-list";
 import { ActivityList, CancellationsTable } from "./car-reports/report-parts";
 import { VehicleDayCard } from "./assignments/vehicle-day-card";
+import { ReturnHoldDialog } from "./assignments/return-hold-dialog";
+import { ServiceHoldDialog } from "./assignments/service-hold-dialog";
 import { LOCATION_TONES } from "./vehicles/location-tones";
 
 const KIND_ORDER = { free: 0, partial: 1, full: 2 } as const;
@@ -141,22 +151,29 @@ type PoolCard = {
   vehicle: Vehicle;
   assignments: Assignment[];
   availability: DayAvailability;
+  /** Geçici geri alınmış ve dönüşe kadar kullanılamaz ya da serviste (tamir, bakım, muayene) */
+  onHold: boolean;
+  /** Araç serviste (atamadan bağımsız kayıt) */
+  serviceHold?: ServiceHold;
 };
 
 /** "Yarın 4 değişken araçtan 2 tanesi boş, 1 tanesi kısmen boş, 1 tanesi dolu." */
 function buildSummary(prefix: string, cards: PoolCard[]) {
   if (cards.length === 0) return `${prefix} için atanabilir araç yok.`;
 
+  // Tamirdeki araç boş sayılmaz, ayrıca yazılır
   const count = (kind: DayAvailability["kind"]) =>
-    cards.filter((c) => c.availability.kind === kind).length;
+    cards.filter((c) => !c.onHold && c.availability.kind === kind).length;
   const free = count("free");
   const partial = count("partial");
   const full = count("full");
+  const onHold = cards.filter((c) => c.onHold).length;
 
   const parts = [
     free > 0 && `${free} tanesi boş`,
     partial > 0 && `${partial} tanesi kısmen boş`,
     full > 0 && `${full} tanesi dolu`,
+    onHold > 0 && `${onHold} tanesi serviste`,
   ].filter(Boolean);
 
   return `${prefix} ${cards.length} atanabilir araçtan ${parts.join(", ")}.`;
@@ -181,8 +198,16 @@ export function AssignmentsScreen() {
   const [target, setTarget] = useState<FormTarget | null>(null);
   /** Detay panelinde açık olan atama */
   const [detailId, setDetailId] = useState<number | null>(null);
+  /** Düzenlenen bekleyen dönüş kaydı (geçici geri alınmış araç) */
+  const [editingReturn, setEditingReturn] = useState<Assignment | null>(null);
+  /** Seçili günün servis kayıtları (tamir, bakım, muayene) */
+  const [serviceHolds, setServiceHolds] = useState<ServiceHold[]>([]);
+  /** Servise alınacak araç ("Servise al" penceresi) */
+  const [serviceVehicle, setServiceVehicle] = useState<Vehicle | null>(null);
   /** Bölge filtresi: hem boş hem atanmış araçlara uygulanır */
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
+  /** Sadece serviste olan araçları göster (tamir, bakım, muayene) */
+  const [serviceOnly, setServiceOnly] = useState(false);
   /** "Atanmış araçlar" listesinde arama: plaka ya da kişi adı */
   const [listQuery, setListQuery] = useState("");
   /** "Gelen Araç Talepleri"nden gelindiyse araç seçilecek talep */
@@ -236,15 +261,18 @@ export function AssignmentsScreen() {
 
     try {
       const { from, to } = dayRange(day);
-      const [result, later, report] = await Promise.all([
+      const [result, later, report, holds] = await Promise.all([
         fetchAssignments(from, to),
         fetchAssignments(to, toIso(addDays(day, LOOKAHEAD_DAYS), "00:00")),
         // Rapor gelmezse atama ekranı yine çalışsın
         fetchDailyReport(day).catch(() => null),
+        // Servis kayıtları gelmezse ekran yine çalışsın (kilit backend'de de var)
+        fetchServiceHolds(from, to).catch(() => [] as ServiceHold[]),
       ]);
       if (requestId !== requestRef.current) return;
 
       setAssignments(result);
+      setServiceHolds(holds);
       setDayLog(report);
       // Sadece gün bittikten sonra başlayanlar; seçili güne taşanlar zaten result'ta
       const dayEnd = Date.parse(to);
@@ -327,6 +355,21 @@ export function AssignmentsScreen() {
     return map;
   }, [upcoming]);
 
+  /**
+   * Araç başına servis kaydı. Bugün için şu an süren, diğer günlerde o günle
+   * kesişen kayıt (dönüşü geçmiş olanlar düşer).
+   */
+  const serviceHoldByVehicle = useMemo(() => {
+    const map = new Map<number, ServiceHold>();
+    const ref = isToday ? now.getTime() : Date.parse(dayRange(date).from);
+    for (const h of serviceHolds) {
+      const end = serviceHoldEnd(h);
+      if (end && Date.parse(end) <= ref) continue;
+      map.set(h.vehicleId, h);
+    }
+    return map;
+  }, [serviceHolds, isToday, now, date]);
+
   /** Detay panelindeki atama: her yüklemede güncel halini gösterir */
   const detailAssignment = useMemo(
     () =>
@@ -343,10 +386,15 @@ export function AssignmentsScreen() {
       activeVehicles
         .map((vehicle) => {
           const list = assignmentsByVehicle.get(vehicle.id) ?? [];
+          const next = nextByVehicle.get(vehicle.id);
+          const serviceHold = serviceHoldByVehicle.get(vehicle.id);
           return {
             vehicle,
             assignments: list,
             availability: computeAvailability(date, list, now, isToday),
+            onHold:
+              !!serviceHold || (!!next?.resumedFromId && !!next.vehicleUnavailable),
+            serviceHold,
           };
         })
         // Değişken araçlar her zaman; sabit araç sadece kimsede değilse
@@ -354,12 +402,22 @@ export function AssignmentsScreen() {
           (card) =>
             card.vehicle.usageType === "POOL" || !hasOwner(card.assignments),
         )
+        // Tamirdeki araçlar en sona
         .sort(
           (a, b) =>
+            Number(a.onHold) - Number(b.onHold) ||
             KIND_ORDER[a.availability.kind] - KIND_ORDER[b.availability.kind] ||
             byPlate(a.vehicle, b.vehicle),
         ),
-    [activeVehicles, assignmentsByVehicle, date, now, isToday],
+    [
+      activeVehicles,
+      assignmentsByVehicle,
+      nextByVehicle,
+      serviceHoldByVehicle,
+      date,
+      now,
+      isToday,
+    ],
   );
 
   /**
@@ -428,10 +486,21 @@ export function AssignmentsScreen() {
     [activeRegion],
   );
 
-  // Sıralama değişmez; bölge filtresi seçiliyse sadece o bölgedekiler kalır
-  const poolInRegion = useMemo(
-    () => openPoolCards.filter((card) => inRegion(card.vehicle)),
+  /** Serviste olan (kilitli) boş araç sayısı: filtre çipinde gösterilir */
+  const onHoldCount = useMemo(
+    () => openPoolCards.filter((card) => card.onHold && inRegion(card.vehicle)).length,
     [openPoolCards, inRegion],
+  );
+  const showServiceOnly = serviceOnly && onHoldCount > 0;
+
+  // Sıralama değişmez; bölge filtresi seçiliyse sadece o bölgedekiler kalır.
+  // "Serviste" seçiliyse sadece kilitli araçlar.
+  const poolInRegion = useMemo(
+    () =>
+      openPoolCards.filter(
+        (card) => inRegion(card.vehicle) && (!showServiceOnly || card.onHold),
+      ),
+    [openPoolCards, inRegion, showServiceOnly],
   );
 
   const listedInRegion = useMemo(
@@ -621,6 +690,63 @@ export function AssignmentsScreen() {
       showToast({
         kind: "error",
         title: "Atama bitirilemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  /** Geçici geri alınmış aracı "Sahibine döndür": önce onay toast'ı */
+  function requestReturnNow(pending: Assignment) {
+    setEditingReturn(null);
+    const plate = pending.vehicle.plate;
+    showToast({
+      kind: "confirm",
+      title: `${plate} şimdi ${withDative(fullName(pending.user))} dönsün mü?`,
+      description: `Dönüş ${formatShort(pending.startedAt)} için planlıydı. Araç hemen ${fullName(pending.user)} adına atanacak.`,
+      actionLabel: "Sahibine döndür",
+      onAction: () => void applyReturnNow(pending),
+    });
+  }
+
+  async function applyReturnNow(pending: Assignment) {
+    try {
+      await returnToOwnerNow(pending.id);
+      showToast({
+        kind: "success",
+        title: `${pending.vehicle.plate} ${fullName(pending.user)} adına döndü.`,
+      });
+      await refresh();
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Araç sahibine döndürülemedi.",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  /** "Servisten döndü": önce onay toast'ı */
+  function requestEndService(hold: ServiceHold) {
+    const vehicle = vehicles.find((v) => v.id === hold.vehicleId);
+    const plate = vehicle?.plate ?? "Araç";
+    showToast({
+      kind: "confirm",
+      title: `${plate} servisten döndü mü?`,
+      description: "Kilit kalkacak, araç hemen atanabilir olacak. Servis kaydı geçmişte kalır.",
+      actionLabel: "Servisten döndü",
+      onAction: () => void applyEndService(hold, plate),
+    });
+  }
+
+  async function applyEndService(hold: ServiceHold, plate: string) {
+    try {
+      await endServiceHold(hold.id);
+      showToast({ kind: "success", title: `${plate} servisten döndü, atanabilir.` });
+      await refresh();
+    } catch (err) {
+      showToast({
+        kind: "error",
+        title: "Servis kaydı kapatılamadı.",
         description: err instanceof Error ? err.message : undefined,
       });
     }
@@ -847,59 +973,92 @@ export function AssignmentsScreen() {
             isLoading && "opacity-60",
           )}
         >
-          {hasRegions && (
+          {(hasRegions || onHoldCount > 0) && (
             <div
               role="group"
               aria-label="Bölgeye göre filtrele"
-              className="-mb-3 flex flex-wrap gap-1.5"
+              className="-mb-3 flex flex-wrap items-center gap-1.5"
             >
-              <button
-                type="button"
-                aria-pressed={activeRegion === "all"}
-                onClick={() => setRegionFilter("all")}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
-                  activeRegion === "all"
-                    ? "border-foreground/30 bg-input font-medium text-foreground"
-                    : "border-border bg-popover text-muted-foreground hover:text-foreground",
-                )}
-              >
-                Tüm bölgeler
-                <span className="tabular-nums text-subtle">{totalShown}</span>
-              </button>
-
-              {regionOptions.map((region) => {
-                const tone = region === "NONE" ? null : LOCATION_TONES[region];
-                const selected = activeRegion === region;
-                return (
+              {hasRegions && (
+                <>
                   <button
-                    key={region}
                     type="button"
-                    aria-pressed={selected}
-                    onClick={() => setRegionFilter(selected ? "all" : region)}
+                    aria-pressed={activeRegion === "all" && !showServiceOnly}
+                    onClick={() => {
+                      // "Tüm bölgeler" bütün filtreleri kaldırır ("Serviste" dahil)
+                      setRegionFilter("all");
+                      setServiceOnly(false);
+                    }}
                     className={cn(
                       "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
-                      selected
-                        ? tone
-                          ? tone.selected
-                          : "border-amber-400 bg-amber-50 dark:bg-amber-950/40 font-medium text-amber-800 dark:text-amber-300"
+                      activeRegion === "all" && !showServiceOnly
+                        ? "border-foreground/30 bg-input font-medium text-foreground"
                         : "border-border bg-popover text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "size-2 shrink-0 rounded-full",
-                        tone ? tone.dot : "border border-dashed border-amber-500",
-                      )}
-                      aria-hidden
-                    />
-                    {regionLabel(region)}
-                    <span className="tabular-nums opacity-70">
-                      {regionCounts[region]}
-                    </span>
+                    Tüm bölgeler
+                    <span className="tabular-nums text-subtle">{totalShown}</span>
                   </button>
-                );
-              })}
+
+                  {regionOptions.map((region) => {
+                    const tone = region === "NONE" ? null : LOCATION_TONES[region];
+                    const selected = activeRegion === region;
+                    return (
+                      <button
+                        key={region}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setRegionFilter(selected ? "all" : region)}
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
+                          selected
+                            ? tone
+                              ? tone.selected
+                              : "border-amber-400 bg-amber-50 dark:bg-amber-950/40 font-medium text-amber-800 dark:text-amber-300"
+                            : "border-border bg-popover text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "size-2 shrink-0 rounded-full",
+                            tone ? tone.dot : "border border-dashed border-amber-500",
+                          )}
+                          aria-hidden
+                        />
+                        {regionLabel(region)}
+                        <span className="tabular-nums opacity-70">
+                          {regionCounts[region]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+
+              {/* Serviste olan araçlar: bölgeden ayrı, kırmızı filtre */}
+              {onHoldCount > 0 && (
+                <>
+                  {hasRegions && (
+                    <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={showServiceOnly}
+                    onClick={() => setServiceOnly((v) => !v)}
+                    title="Sadece serviste olan araçları göster"
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
+                      showServiceOnly
+                        ? "border-red-400 bg-red-100 font-medium text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
+                        : "border-red-200 bg-popover text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/50",
+                    )}
+                  >
+                    <Lock className="size-3.5" aria-hidden />
+                    Serviste
+                    <span className="tabular-nums opacity-70">{onHoldCount}</span>
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -944,6 +1103,13 @@ export function AssignmentsScreen() {
                     }
                     onEdit={openDetail}
                     nextAssignment={nextByVehicle.get(card.vehicle.id)}
+                    onReturnNow={requestReturnNow}
+                    onEditReturn={setEditingReturn}
+                    serviceHold={card.serviceHold}
+                    onSendToService={
+                      isPast ? undefined : () => setServiceVehicle(card.vehicle)
+                    }
+                    onEndService={requestEndService}
                   />
                 ))}
               </div>
@@ -1060,6 +1226,7 @@ export function AssignmentsScreen() {
                   vehicles={activeVehicles}
                   people={people}
                   dayAssignments={assignments}
+                  serviceHoldByVehicle={serviceHoldByVehicle}
                   now={now}
                   onCancel={() => setTarget(null)}
                   onDone={handleDone}
@@ -1070,6 +1237,31 @@ export function AssignmentsScreen() {
             document.body,
           )}
       </div>
+      {serviceVehicle && (
+        <ServiceHoldDialog
+          key={serviceVehicle.id}
+          vehicle={serviceVehicle}
+          onClose={() => setServiceVehicle(null)}
+          onSaved={async (message) => {
+            setServiceVehicle(null);
+            showToast({ kind: "success", title: message });
+            await refresh();
+          }}
+        />
+      )}
+      {editingReturn && (
+        <ReturnHoldDialog
+          key={editingReturn.id}
+          pendingReturn={editingReturn}
+          onClose={() => setEditingReturn(null)}
+          onSaved={async (message) => {
+            setEditingReturn(null);
+            showToast({ kind: "success", title: message });
+            await refresh();
+          }}
+          onReturnNow={requestReturnNow}
+        />
+      )}
       {detailAssignment && (
         <AssignmentDetailDrawer
           assignment={detailAssignment}

@@ -95,6 +95,7 @@ export const TENANT_RELATION_SCOPES: Readonly<
 
     // Cari: firma kişileri bağlı olduğu cariye bağlı
     CustomerContact: (tenantId) => ({ customer: { tenantId } }),
+    CustomerCode: (tenantId) => ({ customer: { tenantId } }),
 };
 /** Koşul eklenen okuma / toplu işlemler */
 const WHERE_OPERATIONS = new Set([

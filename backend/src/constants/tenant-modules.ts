@@ -160,6 +160,7 @@ export const TENANT_MODULES = [
         name: "Tahsilat Yönetimi",
         permissions: [
             "receivables:view",
+            "receivables:view-all",
             "receivables:send",
             "receivables:manage",
             "receivables:import",
@@ -180,6 +181,11 @@ export const TENANT_MODULES = [
             "kpi:lock",
             "kpi:export",
         ],
+    },
+    {
+        code: "proje",
+        name: "Proje Yönetimi",
+        permissions: ["projects:view", "projects:create", "projects:report", "projects:admin"],
     },
 ] as const satisfies readonly TenantModuleDefinition[];
 
