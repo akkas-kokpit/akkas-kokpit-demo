@@ -171,20 +171,6 @@ export function MyProfileScreen() {
                     <div className="absolute inset-0 opacity-[0.35] [background-image:radial-gradient(#2BA3B8_0.8px,transparent_0.8px)] [background-size:16px_16px] [mask-image:linear-gradient(90deg,transparent_0%,black_60%)]" />
                     <div className="absolute -top-24 -right-10 size-72 rounded-full bg-[#5DD3E8]/25 blur-3xl" />
                     <div className="absolute -bottom-24 left-1/4 size-56 rounded-full bg-[#2BA3B8]/10 blur-3xl" />
-                    {/* Sol tarafta büyük, silik A işareti */}
-                    <img
-                        src="/brand/akkas-a-mark.png"
-                        alt=""
-                        aria-hidden
-                        className="pointer-events-none absolute -top-6 -left-6 h-[150%] w-auto opacity-[0.07] select-none"
-                    />
-                    {/* Akkaş Group logosu */}
-                    <img
-                        src="/brand/akkas-group-logo.png"
-                        alt="Akkaş Group"
-                        className="absolute top-1/2 right-5 h-14 w-auto -translate-y-1/2 select-none drop-shadow-[0_2px_6px_rgba(11,60,73,0.08)] sm:right-10 sm:h-24"
-                        draggable={false}
-                    />
                     <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#2BA3B8]/40 to-transparent" />
                 </div>
 

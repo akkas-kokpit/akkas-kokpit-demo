@@ -110,6 +110,8 @@ model User {
   pushDeviceStatuses       PushDeviceStatus[]
   dailyReportReminders     DailyReportReminder[]
   id                       Int                              @id @default(autoincrement())
+  tenantId                 Int
+  tenant                   Tenant                           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   firstName                String
   lastName                 String
   email                    String                           @unique
@@ -261,6 +263,8 @@ model User {
   personalKpiEntries          PersonalKpiResult[]
   developmentGoals            DevelopmentGoal[]     @relation("DevelopmentGoalUser")
   developmentGoalsCreated     DevelopmentGoal[]     @relation("DevelopmentGoalCreatedBy")
+
+  @@index([tenantId])
 }
 
 /// Aydınlatma metni okuma kaydı (KVKK m.10: bilgilendirmenin ispatı).
@@ -796,6 +800,68 @@ model Checkup {
   @@index([customerId])
 }
 
+/// Koqpit'i kullanan firma. İlk firma Akkaş'tır (id 1).
+/// "Customer" Akkaş'ın carileridir, bununla karıştırılmamalı.
+model Tenant {
+  id        Int      @id @default(autoincrement())
+  /// Kısa ad: küçük harf, rakam, tire (ör. "loris")
+  slug      String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// ÇSYS giriş / çıkış QR kodlarının içindeki yazı (firmaya özel).
+  /// Boşsa: Demo firması sunucu .env'deki PDKS_QR_CODE / PDKS_QR_OUT_CODE'u kullanır,
+  /// diğer firmalarda QR ile giriş kapalıdır.
+  pdksQrInCode  String? @unique
+  pdksQrOutCode String? @unique
+
+  /// KVKK aydınlatma metnindeki veri sorumlusu bilgileri (operasyon girer: npm run tenant -- set-kvkk).
+  /// Üçü de doluysa firmaya kendi metni yoksa Koqpit şablon metni bu bilgilerle gösterilir.
+  legalName    String?
+  legalAddress String?
+  kvkkEmail    String?
+
+  modules TenantModule[]
+  users   User[]
+  roles   Role[]
+  teams   Team[]
+
+  pdksLocations   PdksLocation[]
+  assetCategories AssetCategory[]
+  assets          Asset[]
+
+  visitLocations       VisitLocation[]
+  visitPurposes        VisitPurpose[]
+  shipmentCarriers     ShipmentCarrier[]
+  shipmentPackageTypes ShipmentPackageType[]
+  shipmentSettings     ShipmentSettings?
+
+  groupCompanies GroupCompany[]
+  jobTitles      JobTitle[]
+  trainingTopics TrainingTopic[]
+  announcements  Announcement[]
+
+  customers       Customer[]
+  customerImports CustomerImport[]
+
+  signatureSettings SignatureSettings?
+  mailSettings      TenantMailSettings?
+  disclosures       TenantDisclosure[]
+}
+
+/// Firmanın açık modülleri
+model TenantModule {
+  tenantId   Int
+  moduleCode String
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, moduleCode])
+}
+
 model Module {
   id       Int          @id @default(autoincrement())
   code     String       @unique
@@ -819,13 +885,18 @@ model UserModule {
 /// isSystem: Admin gibi silinemeyen, izinleri değiştirilemeyen rol.
 model Role {
   id          Int                  @id @default(autoincrement())
-  name        String               @unique
+  /// Rolün firması: her firmanın kendi rolleri var (ad firma içinde tekil)
+  tenantId    Int
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
   isSystem    Boolean              @default(false)
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
   permissions RolePermission[]
   users       UserRoleAssignment[]
   teams       TeamRole[]
+
+  @@unique([tenantId, name])
 }
 
 /// Bir rolün sahip olduğu izinler. permission: "vehicles:manage" gibi
@@ -943,7 +1014,10 @@ model SalesVisitDay {
 
 model Team {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Ekibin firması (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   managerId Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -958,6 +1032,7 @@ model Team {
   /// Departman KPI'ları (şablondan ya da elle)
   departmentKpis     DepartmentKpi[]
 
+  @@unique([tenantId, name])
   @@index([managerId])
 }
 
@@ -1039,22 +1114,32 @@ enum SensitiveAction {
 /// Grup şirketleri (Excel'deki "Firma": Akkaş OSGB vb.)
 model GroupCompany {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Hangi Koqpit firmasının listesi (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
   profiles PersonnelProfile[]
+
+  @@unique([tenantId, name])
 }
 
 /// Unvan TR + EN birlikte (Excel'deki "Unvan" ve "Title")
 model JobTitle {
   id        Int      @id @default(autoincrement())
-  nameTr    String   @unique
+  /// Unvanın firması (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  nameTr    String
   nameEn    String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
   profiles PersonnelProfile[]
+
+  @@unique([tenantId, nameTr])
 }
 
 /// Kişi kartı. Her User için en fazla bir tane.
@@ -1174,11 +1259,16 @@ enum AssetEventType {
 /// Demirbaş kategorileri (Dizüstü bilgisayar, Monitör...). Ekrandan eklenebilir.
 model AssetCategory {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Kategorinin firması: her firma kendi kategorilerini ekler (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 
   assets Asset[]
+
+  @@unique([tenantId, name])
 }
 
 /// Telefon operatörleri (Turkcell, Vodafone, Türk Telekom). Ekrandan eklenebilir.
@@ -1196,6 +1286,9 @@ model PhoneOperator {
 /// Tablo adı eski kaldı: PersonnelAsset.
 model Asset {
   id             Int         @id @default(autoincrement())
+  /// Cihazın firması (depodaki cihaz kimseye bağlı olmadığı için ayrı tutulur)
+  tenantId       Int
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   categoryId     Int
   brand          String      @map("pcBrand")
   modelName      String      @map("pcModel")
@@ -1232,6 +1325,7 @@ model Asset {
   @@index([categoryId])
   @@index([status])
   @@index([operatorId]) // YENİ
+  @@index([tenantId])
   @@map("PersonnelAsset")
 }
 
@@ -1567,8 +1661,11 @@ enum ContactSourceType {
 /// Firma önerisi ve otomatik doldurma buradan çalışır.
 model Customer {
   id           Int            @id @default(autoincrement())
-  /// Cari aktarımının anahtarı. Kullanıcı firmalarında boş.
-  importKey    String?        @unique
+  /// Carinin hangi Koqpit firmasına ait olduğu
+  tenantId     Int
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Cari aktarımının anahtarı (firma içinde tekil). Kullanıcı firmalarında boş.
+  importKey    String?
   source       CustomerSource @default(CARI)
   name         String // Firma ünvanı (Excel "Ünvan")
   title        String? // Kullanılmıyor
@@ -1601,6 +1698,8 @@ model Customer {
   mergedInto       Customer?           @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
   mergedFrom       Customer[]          @relation("CustomerMerge")
 
+  @@unique([tenantId, importKey])
+  @@index([tenantId])
   @@index([name])
   @@index([taxNumber])
   @@index([source])
@@ -1841,6 +1940,9 @@ model PdksWorkSession {
 /// .env'deki PDKS_OFFICE_* / PDKS_SECOND_OFFICE_* konumları kullanılır.
 model PdksLocation {
   id           Int      @id @default(autoincrement())
+  /// Lokasyonun firması: her firma kendi ofislerini ekler
+  tenantId     Int
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   name         String
   latitude     Float
   longitude    Float
@@ -1848,6 +1950,8 @@ model PdksLocation {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 model PdksEvent {
@@ -2354,6 +2458,9 @@ model ExternalReportActivity {
 /// Excel dosyası saklanmaz; sadece özet ve eklenen/güncellenen firma listesi. TC içermez.
 model CustomerImport {
   id              Int      @id @default(autoincrement())
+  /// Yüklemenin yapıldığı Koqpit firması
+  tenantId        Int
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   fileName        String
   sheetName       String?
   /// Excel'deki satır sayısı (ünvanı boş olanlar dahil)
@@ -2391,7 +2498,10 @@ enum VisitStatus {
 /// Ziyaret lokasyonu (ofis, şube, kat). Silinmez, pasife alınır.
 model VisitLocation {
   id               Int      @id @default(autoincrement())
-  name             String   @unique
+  /// Lokasyonun firması (ad firma içinde tekil)
+  tenantId         Int
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name             String
   isActive         Boolean  @default(true)
   sortOrder        Int      @default(0)
   /// Bu saatte (İstanbul, "SS:DD") içeride görünen ziyaretler otomatik çıkış yapar. Boşsa kapalı.
@@ -2403,6 +2513,8 @@ model VisitLocation {
   visits    Visit[]
   /// Kargo takibi de aynı lokasyon listesini kullanır
   shipments Shipment[]
+
+  @@unique([tenantId, name])
 }
 
 /// Lokasyondaki toplantı yeri (oda, salon). Silinmez, pasife alınır.
@@ -2425,13 +2537,18 @@ model MeetingRoom {
 /// Ziyaret amacı (Toplantı, Mülakat...). Silinmez, pasife alınır.
 model VisitPurpose {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  /// Amacın firması (ad firma içinde tekil)
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name      String
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   visits Visit[]
+
+  @@unique([tenantId, name])
 }
 
 /// Bir ziyaret. Ön kayıtla (EXPECTED) ya da resepsiyonda doğrudan girişle
@@ -3489,7 +3606,10 @@ enum ShipmentStatus {
 /// Kargo firması (Yurtiçi, Aras, kurye...). Silinmez, pasife alınır.
 model ShipmentCarrier {
   id          Int      @id @default(autoincrement())
-  name        String   @unique
+  /// Kargo firmasının hangi Koqpit firmasının listesinde olduğu (ad firma içinde tekil)
+  tenantId    Int
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
   /// Takip sayfası adresi; {takipNo} yerine takip numarası yazılır. Boşsa bağlantı gösterilmez.
   trackingUrl String?
   isActive    Boolean  @default(true)
@@ -3498,12 +3618,17 @@ model ShipmentCarrier {
   updatedAt   DateTime @updatedAt
 
   shipments Shipment[]
+
+  @@unique([tenantId, name])
 }
 
 /// Paket türü (Zarf, Koli, Tebligat...). Silinmez, pasife alınır.
 model ShipmentPackageType {
   id         Int      @id @default(autoincrement())
-  name       String   @unique
+  /// Paket türünün firması (ad firma içinde tekil)
+  tenantId   Int
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name       String
   /// Tebligat / resmi evrak: listede öne çıkar, süresi geliş günü işleyebilir
   isOfficial Boolean  @default(false)
   isActive   Boolean  @default(true)
@@ -3512,11 +3637,14 @@ model ShipmentPackageType {
   updatedAt  DateTime @updatedAt
 
   shipments Shipment[]
+
+  @@unique([tenantId, name])
 }
 
-/// Kargo modülünün tek satırlık ayarları (id her zaman 1)
+/// Kargo modülünün ayarları: firma başına bir satır
 model ShipmentSettings {
-  id           Int      @id @default(1)
+  tenantId     Int      @id
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   /// Gelen kargo bu kadar iş gününden uzun beklerse geciken sayılır
   reminderDays Int      @default(3)
   updatedAt    DateTime @updatedAt
@@ -3589,6 +3717,9 @@ model Shipment {
 ///   category konunun adı; Eğitimler'i açan herkes görür.
 model TrainingTopic {
   id             Int     @id @default(autoincrement())
+  /// Eğitimin firması: her firma kendi eğitimlerini ekler
+  tenantId       Int
+  tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   pageHref       String?
   pagePermission String?
   category       String?
@@ -3617,6 +3748,7 @@ model TrainingTopic {
 
   @@index([pageHref, sortOrder])
   @@index([category, sortOrder])
+  @@index([tenantId])
 }
 
 /// Kişinin "İzledim" işareti
@@ -3646,6 +3778,9 @@ enum AnnouncementPriority {
 /// Kokpit duyurusu: yayındayken, okumayan herkese girişte açılır pencerede gösterilir
 model Announcement {
   id          Int                  @id @default(autoincrement())
+  /// Duyurunun firması (yayınlayan silinse de firma bilinsin diye ayrı tutulur)
+  tenantId    Int
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   title       String
   /// Sade biçim: boş satır paragraf, "- " madde, **kalın**
   body        String               @db.Text
@@ -3671,6 +3806,7 @@ model Announcement {
   attachments AnnouncementAttachment[]
 
   @@index([isPublished, publishAt])
+  @@index([tenantId])
 }
 
 /// "Okudum" kaydı: kişi duyuruyu okuduktan sonra pencere bir daha açılmaz
@@ -3718,24 +3854,24 @@ enum ChatMessageKind {
 }
 
 model ChatConversation {
-  id            Int                  @id @default(autoincrement())
-  type          ChatConversationType
+  id              Int                  @id @default(autoincrement())
+  type            ChatConversationType
   /// Grup adı (birebir sohbette boş)
-  name          String?
+  name            String?
   /// Grup açıklaması
-  description   String?
+  description     String?
   /// Grup fotoğrafı (uploads/chat altında)
   photoStoredName String?
   /// Birebir sohbet için "küçükId:büyükId"; iki kişi arasında tek sohbet olur
-  directKey     String?              @unique
-  createdById   Int
-  createdBy     User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
+  directKey       String?              @unique
+  createdById     Int
+  createdBy       User                 @relation("ChatConversationCreatedBy", fields: [createdById], references: [id])
   /// Son mesajın zamanı (liste sıralaması)
-  lastMessageAt DateTime?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
-  members       ChatMember[]
-  messages      ChatMessage[]
+  lastMessageAt   DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  members         ChatMember[]
+  messages        ChatMessage[]
 
   @@index([lastMessageAt])
 }
@@ -3761,28 +3897,28 @@ model ChatMember {
 }
 
 model ChatMessage {
-  id             Int              @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   conversationId Int
-  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation   ChatConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   /// Sistem satırlarında boş
   senderId       Int?
-  sender         User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
-  kind           ChatMessageKind  @default(TEXT)
+  sender         User?               @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  kind           ChatMessageKind     @default(TEXT)
   body           String?
-  createdAt      DateTime         @default(now())
+  createdAt      DateTime            @default(now())
   /// Düzenleme, silme gibi değişiklikler açık ekranlara bu alanla yansır
-  updatedAt      DateTime         @updatedAt
+  updatedAt      DateTime            @updatedAt
   editedAt       DateTime?
   /// Silinen mesaj "Bu mesaj silindi" olarak kalır
   deletedAt      DateTime?
   /// Başka bir sohbetten iletildi
-  forwarded      Boolean          @default(false)
+  forwarded      Boolean             @default(false)
   /// Toplu mesajla gönderildi (her alıcıya birebir sohbetinde ayrı ayrı)
-  broadcast      Boolean          @default(false)
+  broadcast      Boolean             @default(false)
   /// Yanıtlanan mesaj (WhatsApp'taki alıntı)
   replyToId      Int?
-  replyTo        ChatMessage?     @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies        ChatMessage[]    @relation("ChatMessageReply")
+  replyTo        ChatMessage?        @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        ChatMessage[]       @relation("ChatMessageReply")
   attachments    ChatAttachment[]
   /// "Benden sil": bu kişiler mesajı artık görmez
   hiddenBy       ChatHiddenMessage[]
@@ -3821,18 +3957,18 @@ model ChatHiddenMessage {
 }
 
 model ChatAttachment {
-  id         Int         @id @default(autoincrement())
-  messageId  Int
-  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  fileName   String
-  storedName String      @unique
-  mimeType   String
-  size       Int
+  id          Int         @id @default(autoincrement())
+  messageId   Int
+  message     ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName    String
+  storedName  String      @unique
+  mimeType    String
+  size        Int
   /// Sesli mesaj kaydı (dosya olarak değil, oynatıcıyla gösterilir)
-  isVoice    Boolean     @default(false)
+  isVoice     Boolean     @default(false)
   /// Sesli mesajın süresi (saniye)
   durationSec Int?
-  createdAt  DateTime    @default(now())
+  createdAt   DateTime    @default(now())
 
   @@index([messageId])
 }
@@ -3888,4 +4024,96 @@ model SwitchboardCall {
   @@index([employeeId, calledAt])
   @@index([outcome, callbackAt])
   @@index([customerId])
+}
+
+// ============================================================
+// Mail imzası: firma başına imza ayarları. Yerleşim herkes için aynı,
+// içerik firmadan gelir. Boş bırakılan alan imzada görünmez.
+// İmzayı üreten kod: frontend/lib/email-signature.ts
+// ============================================================
+
+model SignatureSettings {
+  tenantId         Int      @id
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// İmzada sosyal medya ikonlarının yanındaki firma adı, ör. "Akkaş Group"
+  companyName      String?
+  /// Sosyal medya kullanıcı adı, ör. "akkasgroup"
+  socialHandle     String?
+  /// Herkesin imzasındaki "T:" satırı (santral)
+  officePhone      String?
+  /// Ekranda görünen web adresi, ör. "www.akkasgroup.com"
+  website          String?
+  /// Tıklanınca açılan adres, ör. "https://www.akkasgroup.com/"
+  websiteUrl       String?
+  address          String?
+  /// KVKK aydınlatma metninin adresi; boşsa KVKK cümlesi görünmez
+  privacyNoticeUrl String?
+  instagramUrl     String?
+  twitterUrl       String?
+  facebookUrl      String?
+  youtubeUrl       String?
+  /// Ad ve etiket rengi (#RRGGBB); boşsa varsayılan
+  nameColor        String?
+  /// Ayırıcı çizgi rengi (#RRGGBB); boşsa varsayılan
+  lineColor        String?
+  /// En alttaki uzun gizlilik metni; boşsa görünmez
+  legalText        String?  @db.Text
+  /// Görseller. "asset:logo.png" = frontend public/imza içindeki hazır dosya,
+  /// diğerleri yüklenen dosyanın sunucudaki adı.
+  logoFile         String?
+  logoAlt          String?
+  brandsFile       String?
+  brandsAlt        String?
+  sloganFile       String?
+  sloganAlt        String?
+  updatedById      Int?
+  updatedAt        DateTime @updatedAt
+}
+
+// ============================================================
+// Firma e-posta ayarı (SMTP)
+// ============================================================
+
+/// Firmanın e-postalarının gittiği mail hesabı. Firma kendisi görmez / değiştiremez;
+/// operasyon ekibi girer: npm run tenant -- set-mail <kısa-ad> ...
+/// Kaydı olmayan firmadan e-posta gitmez (uygulama içi bildirim çalışır).
+/// Demo firmasının (1) kaydı yoksa sunucu .env'deki SMTP_* ayarı kullanılır.
+model TenantMailSettings {
+  tenantId    Int      @id
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  host        String
+  port        Int
+  /// true: baştan şifreli bağlantı (genelde 465); false: STARTTLS (genelde 587)
+  secure      Boolean  @default(false)
+  /// Boşsa kullanıcı adı / şifre gönderilmez (kimlik doğrulamasız sunucu)
+  username    String?
+  /// Şifreli saklanır (utils/crypto.ts, PERSONNEL_ENCRYPTION_KEY)
+  passwordEnc String?  @db.Text
+  /// Alıcının gördüğü gönderen adı, ör. "Loris İK"
+  fromName    String
+  fromAddress String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================
+// Firmaya özel KVKK aydınlatma metni
+// ============================================================
+
+/// Firmanın kendi aydınlatma metni (avukatının hazırladığı). En son eklenen geçerlidir;
+/// eskiler okuma kayıtlarının kanıtı olarak kalır, değiştirilmez.
+/// Operasyon yükler: npm run tenant -- set-kvkk-metin <kısa-ad> <dosya.txt>
+/// Firmanın kaydı yoksa: Demo için kodlu metin, diğerleri için şablon (Tenant.legalName vb. doluysa).
+model TenantDisclosure {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Okuma kayıtlarındaki sürüm, ör. "2026-12-17.1"
+  version   String
+  title     String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, version])
+  @@index([tenantId, createdAt])
 }

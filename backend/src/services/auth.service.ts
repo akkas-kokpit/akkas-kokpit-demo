@@ -1,6 +1,8 @@
 import type { User } from "../generated/prisma/client.js";
 
-import { env } from "../config/env.js";
+import { env, prisma } from "../config/env.js";
+import { TENANT_INACTIVE_MESSAGE } from "../constants/auth.js";
+import { permissionsAllowedByModules } from "../constants/tenant-modules.js";
 import { AppError } from "../errors/app-error.js";
 import type { AuthSessionRepository } from "../repositories/auth-session.repository.js";
 import type { UserRepository } from "../repositories/user.repository.js";
@@ -50,6 +52,19 @@ export class AuthService {
       throw new AppError("Kullanıcı hesabı pasif durumda.", {
         statusCode: HTTP_STATUS.FORBIDDEN,
         code: "USER_INACTIVE",
+      });
+    }
+
+    // Firması pasif olan kişi giriş yapamaz (şifre doğru olsa bile)
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: user.tenantId },
+      select: { isActive: true },
+    });
+
+    if (!tenant?.isActive) {
+      throw new AppError(TENANT_INACTIVE_MESSAGE, {
+        statusCode: HTTP_STATUS.FORBIDDEN,
+        code: "TENANT_INACTIVE",
       });
     }
 
@@ -193,11 +208,15 @@ export class AuthService {
 
   /** Girişte ve profilde dönen kullanıcı bilgisi: modüller, izinler, ekipler ve cinsiyet (avatar için) */
   private async toAuthUser(user: User): Promise<AuthUser> {
-    const [modules, permissions, teams, gender] = await Promise.all([
+    const [modules, permissions, teams, gender, tenant] = await Promise.all([
       this.userRepository.findModuleCodes(user.id),
       this.userRepository.findPermissions(user.id),
       this.userRepository.findTeamNames(user.id),
       this.userRepository.findGender(user.id),
+      prisma.tenant.findUniqueOrThrow({
+        where: { id: user.tenantId },
+        select: { id: true, slug: true, name: true, modules: { select: { moduleCode: true } } },
+      }),
     ]);
 
     return {
@@ -205,6 +224,15 @@ export class AuthService {
       teams,
       gender,
       photoUrl: photoUrlFor(user.photoStoredName),
+      tenant: {
+        id: tenant.id,
+        slug: tenant.slug,
+        name: tenant.name,
+        modules: tenant.modules.map((item) => item.moduleCode),
+        allowedPermissions: [
+          ...permissionsAllowedByModules(tenant.modules.map((item) => item.moduleCode)),
+        ],
+      },
     };
   }
 

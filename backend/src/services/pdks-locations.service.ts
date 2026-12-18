@@ -1,5 +1,7 @@
 import { prisma } from "../config/env.js";
 import { AppError } from "../errors/app-error.js";
+import { currentTenantId, requireTenantId } from "../utils/tenant-context.js";
+import { TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
 
 /**
  * ÇSYS QR lokasyonları (Hesap Yönetimi > QR Lokasyonları).
@@ -81,6 +83,11 @@ const validCoordinate = (value: number, limit: number) => Number.isFinite(value)
 
 /** Sunucu .env'deki ofis konumları (yedek; sayfada "listeye aktar" için gösterilir) */
 export function envOfficeAreas(): PdksArea[] {
+  // .env'deki ofis konumları sunucunun ilk firmasına (Demo, id 1) aittir;
+  // diğer firmalar QR Lokasyonları sayfasından kendi ofislerini ekler
+  const tenantId = currentTenantId();
+  if (tenantId !== undefined && tenantId !== TEMPLATE_TENANT_ID) return [];
+
   const areas: PdksArea[] = [];
   const read = (prefix: string, name: string) => {
     const latitude = Number(process.env[`${prefix}_LATITUDE`]?.trim() || NaN);
@@ -119,7 +126,9 @@ export async function listLocations() {
 
 export function createLocation(body: unknown) {
   const data = parseInput(body, false) as PdksLocationInput;
-  return prisma.pdksLocation.create({ data: { ...data, isActive: data.isActive ?? true } });
+  return prisma.pdksLocation.create({
+    data: { ...data, tenantId: requireTenantId(), isActive: data.isActive ?? true },
+  });
 }
 
 /** .env'deki ofis konumlarını listeye ekler (aynı ada sahip olan atlanır) */
@@ -129,7 +138,10 @@ export async function importEnvOffices() {
   );
   const toAdd = envOfficeAreas().filter((area) => !existing.has(area.name));
   if (toAdd.length > 0) {
-    await prisma.pdksLocation.createMany({ data: toAdd.map((area) => ({ ...area, isActive: true })) });
+    const tenantId = requireTenantId();
+    await prisma.pdksLocation.createMany({
+      data: toAdd.map((area) => ({ ...area, tenantId, isActive: true })),
+    });
   }
   return { added: toAdd.length };
 }

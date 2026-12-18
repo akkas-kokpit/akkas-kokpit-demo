@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import type { Prisma, VisitStatus } from "../generated/prisma/client.js";
 
 const personSelect = { id: true, firstName: true, lastName: true } as const;
@@ -330,7 +331,7 @@ export class VisitorRepository {
     }
 
     createLocation(data: { name: string; sortOrder: number; autoCheckoutTime?: string | null }) {
-        return prisma.visitLocation.create({ data });
+        return prisma.visitLocation.create({ data: { ...data, tenantId: requireTenantId() } });
     }
 
     updateLocation(id: number, data: Prisma.VisitLocationUpdateInput) {
@@ -346,7 +347,7 @@ export class VisitorRepository {
     }
 
     createPurpose(data: { name: string; sortOrder: number }) {
-        return prisma.visitPurpose.create({ data });
+        return prisma.visitPurpose.create({ data: { ...data, tenantId: requireTenantId() } });
     }
 
     updatePurpose(id: number, data: Prisma.VisitPurposeUpdateInput) {

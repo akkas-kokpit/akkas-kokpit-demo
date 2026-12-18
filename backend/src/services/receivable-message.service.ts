@@ -342,7 +342,7 @@ export async function sendManualReply(prisma: PrismaClient, firmRef: string, raw
   await prisma.receivableFirmLog.create({
     data: {
       firmId: firm.id,
-      text: `Kokpit'ten cevap yazıldı: "${text.slice(0, 120)}"${handled.count ? ` · ${handled.count} bekleyen cevap işlendi` : ""}`,
+      text: `Koqpit'ten cevap yazıldı: "${text.slice(0, 120)}"${handled.count ? ` · ${handled.count} bekleyen cevap işlendi` : ""}`,
       userId,
     },
   });

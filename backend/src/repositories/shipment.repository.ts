@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import type {
     Prisma,
     ShipmentDirection,
@@ -233,19 +234,21 @@ export class ShipmentRepository {
         ]);
     }
 
-    /** Tek satırlık ayarlar; satır yoksa varsayılanla oluşturulur */
+    /** Firmanın kargo ayarları; satır yoksa varsayılanla oluşturulur */
     getSettings() {
+        const tenantId = requireTenantId();
         return prisma.shipmentSettings.upsert({
-            where: { id: 1 },
-            create: { id: 1 },
+            where: { tenantId },
+            create: { tenantId },
             update: {},
         });
     }
 
     updateSettings(data: { reminderDays: number }) {
+        const tenantId = requireTenantId();
         return prisma.shipmentSettings.upsert({
-            where: { id: 1 },
-            create: { id: 1, ...data },
+            where: { tenantId },
+            create: { tenantId, ...data },
             update: data,
         });
     }
@@ -263,7 +266,7 @@ export class ShipmentRepository {
     }
 
     createCarrier(data: { name: string; trackingUrl: string | null; sortOrder: number }) {
-        return prisma.shipmentCarrier.create({ data });
+        return prisma.shipmentCarrier.create({ data: { ...data, tenantId: requireTenantId() } });
     }
 
     updateCarrier(id: number, data: Prisma.ShipmentCarrierUpdateInput) {
@@ -271,7 +274,7 @@ export class ShipmentRepository {
     }
 
     createPackageType(data: { name: string; isOfficial: boolean; sortOrder: number }) {
-        return prisma.shipmentPackageType.create({ data });
+        return prisma.shipmentPackageType.create({ data: { ...data, tenantId: requireTenantId() } });
     }
 
     updatePackageType(id: number, data: Prisma.ShipmentPackageTypeUpdateInput) {

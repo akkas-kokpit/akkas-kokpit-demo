@@ -8,12 +8,23 @@ import { hashPassword } from "../utils/password.js";
 async function main() {
   const args = process.argv.slice(2);
   const apply = args.includes("--apply");
-  const filePath = args.find((arg) => arg !== "--apply");
+  const tenantArg = args.find((arg) => arg.startsWith("--firma="));
+  const filePath = args.find(
+    (arg) => arg !== "--apply" && !arg.startsWith("--firma="),
+  );
 
-  if (!filePath) {
+  if (!filePath || !tenantArg) {
     throw new Error(
-      "Kullanım: npx tsx src/scripts/import-users.ts kisiler.xlsx [--apply]",
+      "Kullanım: npx tsx src/scripts/import-users.ts kisiler.xlsx --firma=<kısa-ad> [--apply]",
     );
+  }
+
+  // Kişiler bu firmaya eklenir (ör. --firma=loris)
+  const tenantSlug = tenantArg.slice("--firma=".length).trim().toLowerCase();
+  const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+
+  if (!tenant) {
+    throw new Error(`"${tenantSlug}" kısa adlı firma bulunamadı.`);
   }
 
   const workbook = new ExcelJS.Workbook();
@@ -114,6 +125,7 @@ async function main() {
 
   const target = new URL(process.env.DATABASE_URL!);
   console.log(`Hedef: ${target.host}${target.pathname}`);
+  console.log(`Firma: ${tenant.name} (${tenant.slug})`);
   console.log(`Excel: ${people.length} kişi`);
   console.log(
     `Mevcut olduğu için atlanacak: ${people.length - newPeople.length}`,
@@ -139,6 +151,7 @@ async function main() {
   const data = await Promise.all(
     newPeople.map(async (person) => ({
       ...person,
+      tenantId: tenant.id,
       passwordHash: await hashPassword(initialPassword),
       role: "USER" as const,
       isActive: true,

@@ -351,7 +351,7 @@ export function PdksScreen() {
     try {
       dialog.showModal();
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Kamerayı kullanmak için Kokpit’i HTTPS üzerinden açın.");
+        throw new Error("Kamerayı kullanmak için Koqpit’i HTTPS üzerinden açın.");
       }
 
       const { default: decodeQr } = await import("jsqr");
@@ -542,7 +542,7 @@ navigator.geolocation.getCurrentPosition(
   async function enablePresenceMonitoring() {
     const detector = getIdleDetector();
     if (!detector) {
-      setPresenceMessage("Hareketsizlik teyidi için Kokpit’i Chrome’da açın.");
+      setPresenceMessage("Hareketsizlik teyidi için Koqpit’i Chrome’da açın.");
       return;
     }
 
@@ -590,7 +590,7 @@ navigator.geolocation.getCurrentPosition(
               typeof Notification !== "undefined" && Notification.permission === "granted") {
             try {
               const notification = new Notification("Mesaiye devam ediyor musunuz?", {
-                body: "Teyit vermek için Kokpit sekmesine dönün.",
+                body: "Teyit vermek için Koqpit sekmesine dönün.",
                 tag: `pdks-presence-${remoteSessionId}`,
               });
               notification.onclick = () => window.focus();
@@ -816,7 +816,7 @@ navigator.geolocation.getCurrentPosition(
           {remoteSessionId != null && (
             <div className="mb-2 space-y-2 rounded-md border p-2 text-sm">
               <p>Uzaktan Mesai</p>
-              <p className="text-slate-600 dark:text-muted-foreground">Hareketsizlik teyidi için Kokpit sekmesini açık tutun.</p>
+              <p className="text-slate-600 dark:text-muted-foreground">Hareketsizlik teyidi için Koqpit sekmesini açık tutun.</p>
               {!idleEnabled && (
                 <button type="button" className="rounded-md border px-2 py-1" onClick={() => void enablePresenceMonitoring()}>
                   Hareketsizlik Algılamayı Aç
@@ -860,7 +860,7 @@ navigator.geolocation.getCurrentPosition(
                     void Notification.requestPermission().then((permission) => {
                       setPresenceMessage(permission === "granted"
                         ? "Masaüstü bildirimleri açıldı."
-                        : "Teyit uyarısı Kokpit sekmesinde gösterilecek.");
+                        : "Teyit uyarısı Koqpit sekmesinde gösterilecek.");
                     }, () => setPresenceMessage("Masaüstü bildirim izni alınamadı."));
                   }}
                 >

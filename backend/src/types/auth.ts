@@ -31,7 +31,19 @@ export type AuthUser = {
   /** Kişi kartındaki cinsiyet (MALE / FEMALE); kart yoksa null. Avatar için */
   gender?: string | null;
   /** Profil fotoğrafının adresi (/auth/photos/...); yoksa null */
+  /** Profil fotoğrafının adresi (/auth/photos/...); yoksa null */
   photoUrl?: string | null;
+  /** Kişinin firması: ekranın üstünde firma adı gösterilir; modules = firmada açık modüller */
+  tenant: AuthTenant;
+};
+
+export type AuthTenant = {
+  id: number;
+  slug: string;
+  name: string;
+  modules: string[];
+  /** Firmanın açık modüllerine göre verilebilecek yetkiler (Yetkilendirme ekranı bunları gösterir) */
+  allowedPermissions: string[];
 };
 
 export type AuthResponse = {

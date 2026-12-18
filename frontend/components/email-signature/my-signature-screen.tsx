@@ -26,11 +26,12 @@ import {
     copyPlainText,
     downloadDataUrl,
     renderSignatureJpeg,
-    SIGNATURE_LEGAL_TEXT,
     signatureAssetBaseUrl,
     signatureJpegFileName,
+    signatureLegalText,
 } from "@/lib/email-signature";
 import { fetchMySignatureData } from "@/lib/my-signature";
+import { fetchSignatureSettings, useSignatureSettings } from "@/lib/signature-settings";
 import { signaturePhoneOf } from "@/lib/signatures";
 
 type Ready =
@@ -95,6 +96,7 @@ export function MySignatureScreen() {
                         email: user.email,
                     },
                     signatureAssetBaseUrl(),
+                    await fetchSignatureSettings(),
                 ),
             );
             show({ kind: "image", imageUrl, fileName: signatureJpegFileName(name) });
@@ -182,11 +184,13 @@ export function SignatureCard({
 }) {
     const [copied, setCopied] = useState(false);
     const [failed, setFailed] = useState(false);
+    // Firmanın gizlilik metni; yoksa 2. adım gösterilmez
+    const legalText = signatureLegalText(useSignatureSettings());
 
     async function onCopy() {
         setFailed(false);
         try {
-            await copyPlainText(SIGNATURE_LEGAL_TEXT);
+            await copyPlainText(legalText);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
@@ -232,9 +236,10 @@ export function SignatureCard({
                     </Button>
                 </Step>
 
+                {legalText && (
                 <Step number={2} title="KVKK metnini kopyalayın">
                     <p className="max-h-28 overflow-y-auto rounded-md border border-border bg-secondary/40 px-3 py-2 text-justify text-[11px] leading-snug text-muted-foreground">
-                        {SIGNATURE_LEGAL_TEXT}
+                        {legalText}
                     </p>
                     <Button
                         type="button"
@@ -255,8 +260,9 @@ export function SignatureCard({
                         </p>
                     )}
                 </Step>
+                )}
 
-                <Step number={3} title="Outlook'a ekleyin">
+                <Step number={legalText ? 3 : 2} title="Outlook'a ekleyin">
                     <p className="text-[13px] leading-relaxed text-muted-foreground">
                         <strong className="text-foreground">Dosya › Seçenekler › Posta › İmzalar</strong>{" "}
                         bölümünde yeni imza oluşturun. Önce resmi ekleyin, hemen altına KVKK

@@ -17,29 +17,29 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Akkaş Koqpit",
-  applicationName: "Akkaş Koqpit",
-  description: "Akkaş Group iç yönetim paneli.",
+  title: "Koqpit",
+  applicationName: "Koqpit",
+  description: "Şirket içi yönetim paneli.",
   manifest: "/manifest.webmanifest",
-appleWebApp: {
-  capable: true,
-  statusBarStyle: "default",
-  title: "Akkaş Koqpit",
-  startupImage: [
-    {
-      url: "/icons/ios-startup-1170x2532.png?v=4",
-      media:
-        "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
-    },
-  ],
-},
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Koqpit",
+    startupImage: [
+      {
+        url: "/icons/qp-startup-1170x2532.png",
+        media:
+          "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
+      },
+    ],
+  },
   // app/icon.png ve app/apple-icon.png bilerek yok: Next.js'te dosya bu
-  // ayarı ezer. Ana ekran ikonları "AKKAŞ koqpit" logosundan (bkz. app/manifest.ts).
+  // ayarı ezer. Ana ekran ikonları qp işaretinden (bkz. app/manifest.ts).
   icons: {
-    // Tarayıcı sekmesindeki ikon: kenarındaki beyaz hale temizlenmiş A simgesi
-    icon: "/brand/akkas-a-mark-v2.png",
+    // Tarayıcı sekmesindeki ikon: qp, yazıyla aynı hizada dursun diye biraz aşağıda
+    icon: "/brand/qp-favicon.png",
     // iPhone ana ekran: zemin dolu olmalı (saydam alan siyah görünür)
-    apple: "/icons/koqpit-apple-180.png",
+    apple: "/icons/qp-apple-180.png",
   },
 
 };

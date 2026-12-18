@@ -201,7 +201,7 @@ export function TrainingsScreen() {
             {hasOther && (
               <div className="border-b border-border p-2 pb-0">
                 <div role="tablist" aria-label="Alan" className="flex gap-0.5 rounded-lg border border-border bg-card p-0.5">
-                  {areaTab("kokpit", "Kokpit")}
+                  {areaTab("kokpit", "Koqpit")}
                   {areaTab("other", "Diğerleri")}
                 </div>
               </div>

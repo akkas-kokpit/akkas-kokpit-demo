@@ -68,6 +68,7 @@ async function main() {
     const actor = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
+          tenant: { connect: { id: 1 } },
           firstName: "KPI",
           lastName: `Test ${label}`,
           email,
@@ -1755,7 +1756,7 @@ async function main() {
       const item = initialPreview.days.find(
         (candidate) =>
           candidate.date ===
-            existing.date.toISOString().slice(0, 10),
+          existing.date.toISOString().slice(0, 10),
       )!;
 
       assert.equal(item.action, "PRESERVE_EXISTING");

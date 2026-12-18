@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import {
   buildSignatureForJpeg,
   renderSignatureJpeg,
-  SIGNATURE_LEGAL_TEXT,
   signatureAssetBaseUrl,
+  signatureLegalText,
 } from "@/lib/email-signature";
+import { fetchSignatureSettings } from "@/lib/signature-settings";
 import { fetchMySignatureData } from "@/lib/my-signature";
 import {
   fetchOfferFile,
@@ -135,7 +136,7 @@ const SIGNATURE_CID = "kokpit-imza";
  * Mesajın HTML hali: paragraflar korunur, Outlook'ta kurumsal yazı tipiyle görünür.
  * İmza varsa altına imza resmi ve KVKK metni eklenir (Mail imzam'daki standart).
  */
-function messageHtml(message: string, withSignature: boolean): string {
+function messageHtml(message: string, withSignature: boolean, legalText: string): string {
   const paragraphs = message
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
@@ -146,7 +147,9 @@ function messageHtml(message: string, withSignature: boolean): string {
   const signature = withSignature
     ? `<table role="presentation" width="700" cellpadding="0" cellspacing="0" border="0" style="width:700px;border-collapse:collapse;margin-top:16px;">` +
       `<tr><td style="padding:0;"><img src="cid:${SIGNATURE_CID}" width="700" alt="E-posta imzası" style="display:block;border:0;width:700px;height:auto;"></td></tr>` +
-      `<tr><td style="padding:8px 0 0 0;font-family:Calibri,Arial,Helvetica,sans-serif;font-size:8pt;line-height:11pt;color:#8a8a8a;text-align:justify;">${escapeHtml(SIGNATURE_LEGAL_TEXT)}</td></tr>` +
+      (legalText
+        ? `<tr><td style="padding:8px 0 0 0;font-family:Calibri,Arial,Helvetica,sans-serif;font-size:8pt;line-height:11pt;color:#8a8a8a;text-align:justify;">${escapeHtml(legalText)}</td></tr>`
+        : "") +
       `</table>`
     : "";
   return (
@@ -177,7 +180,8 @@ async function buildDraftEml(input: {
   const alternative = `kokpit-alt-${stamp}`;
   const pdf = bytesToBase64(new Uint8Array(await input.file.arrayBuffer()));
   const withSignature = Boolean(input.signatureJpeg);
-  const plain = withSignature ? `${input.message}\n\n${SIGNATURE_LEGAL_TEXT}` : input.message;
+  const legalText = withSignature ? signatureLegalText(await fetchSignatureSettings()) : "";
+  const plain = legalText ? `${input.message}\n\n${legalText}` : input.message;
 
   // Metin: düz yazı ve HTML birlikte (Outlook HTML'i gösterir)
   const bodyParts = [
@@ -193,7 +197,7 @@ async function buildDraftEml(input: {
     'Content-Type: text/html; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
     "",
-    wrap76(base64Utf8(messageHtml(input.message, withSignature))),
+    wrap76(base64Utf8(messageHtml(input.message, withSignature, legalText))),
     "",
     `--${alternative}--`,
   ];
@@ -273,6 +277,7 @@ async function loadSignature(): Promise<SignatureState> {
           email: user.email,
         },
         signatureAssetBaseUrl(),
+        await fetchSignatureSettings(),
       ),
     );
     const jpegBase64 = dataUrl.split(",")[1];

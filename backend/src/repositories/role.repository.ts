@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import type { UserRole } from "../generated/prisma/client.js";
 
 const roleWithDetails = {
@@ -74,6 +75,8 @@ export class RoleRepository {
   create(name: string, permissions: string[]) {
     return prisma.role.create({
       data: {
+        // Rol, onu oluşturan kişinin firmasına ait
+        tenantId: requireTenantId(),
         name,
         permissions: {
           create: permissions.map((permission) => ({ permission })),

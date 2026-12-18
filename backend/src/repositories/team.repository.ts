@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import { permissionHolderWhere } from "../utils/effective-permissions.js";
 
 const person = { id: true, firstName: true, lastName: true } as const;
@@ -62,6 +63,8 @@ export class TeamRepository {
   }) {
     return prisma.team.create({
       data: {
+        // Ekip, onu oluşturan kişinin firmasına ait
+        tenantId: requireTenantId(),
         name: data.name,
         managerId: data.managerId,
         members: {

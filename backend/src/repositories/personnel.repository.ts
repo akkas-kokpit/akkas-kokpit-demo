@@ -7,6 +7,8 @@ import type {
 
 import { prisma } from "../config/env.js";
 
+import { requireTenantId } from "../utils/tenant-context.js";
+
 const profileInclude = {
     company: true,
     jobTitle: true,
@@ -598,7 +600,7 @@ export class PersonnelRepository {
     }
 
     async createCompany(name: string) {
-        return prisma.groupCompany.create({ data: { name } });
+        return prisma.groupCompany.create({ data: { name, tenantId: requireTenantId() } });
     }
 
     async findJobTitles() {
@@ -613,7 +615,7 @@ export class PersonnelRepository {
     }
 
     async createJobTitle(nameTr: string, nameEn: string | null) {
-        return prisma.jobTitle.create({ data: { nameTr, nameEn } });
+        return prisma.jobTitle.create({ data: { nameTr, nameEn, tenantId: requireTenantId() } });
     }
 
     /** Unvanlar ve her birini kaç kişinin kullandığı (Mail İmzaları formu için) */

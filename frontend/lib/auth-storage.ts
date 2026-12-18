@@ -20,7 +20,18 @@ export interface AuthUser {
   /** Kişi kartındaki cinsiyet (MALE / FEMALE): avatar seçimi için */
   gender?: string | null;
   /** Yüklediği profil fotoğrafının adresi; yoksa avatar gösterilir */
+  /** Yüklediği profil fotoğrafının adresi; yoksa avatar gösterilir */
   photoUrl?: string | null;
+  /** Kişinin firması: üstte logo yerine firma adı gösterilir. Eski oturumlarda olmayabilir. */
+  tenant?: {
+    id: number;
+    slug: string;
+    name: string;
+    /** Firmada açık modüllerin kodları */
+    modules: string[];
+    /** Firmanın açık modüllerine göre verilebilecek yetkiler (eski oturumlarda olmayabilir) */
+    allowedPermissions?: string[];
+  };
 }
 const SESSION_KEY = "kokpit-session";
 const ACCESS_TOKEN_KEY = "kokpit-access-token";

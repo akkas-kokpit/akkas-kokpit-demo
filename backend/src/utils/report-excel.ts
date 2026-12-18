@@ -222,7 +222,7 @@ async function toBuffer(workbook: ExcelJS.Workbook): Promise<Buffer> {
 
 function newWorkbook(): ExcelJS.Workbook {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Akkaş Kokpit";
+  workbook.creator = "Koqpit";
   workbook.created = new Date();
   return workbook;
 }

@@ -64,7 +64,8 @@ export class UserController {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      const user = await this.userService.create(req.body);
+      // Yeni kişi, ekleyen kişinin (admin'in) firmasına eklenir
+      const user = await this.userService.create(req.body, req.user!.tenantId);
       await this.writeAuditLog({
         userId: requireActorId(req),
         action: AuditAction.CREATE,

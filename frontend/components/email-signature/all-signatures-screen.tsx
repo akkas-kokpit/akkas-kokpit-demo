@@ -31,6 +31,7 @@ import {
     RefreshCw,
     Search,
     Signature,
+    SlidersHorizontal,
     UserRoundPen,
 } from "lucide-react";
 
@@ -40,10 +41,11 @@ import {
     copyPlainText,
     downloadDataUrl,
     renderSignatureJpeg,
-    SIGNATURE_LEGAL_TEXT,
     signatureAssetBaseUrl,
+    signatureLegalText,
     signatureJpegFileName,
 } from "@/lib/email-signature";
+import { fetchSignatureSettings, type SignatureSettings } from "@/lib/signature-settings";
 import {
     fetchAllSignatures,
     signatureMissingFields,
@@ -55,6 +57,7 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { cn } from "@/lib/utils";
 
 import { Card, SignatureInfoForm } from "./signature-info-form";
+import { SignatureSettingsPanel } from "./signature-settings-panel";
 
 type Filter = "all" | "ready" | "missing" | "duplicate";
 
@@ -89,6 +92,20 @@ export function AllSignaturesScreen() {
     const [selectedId, setSelectedId] = useState<number | null>(null);
     /** Telefon / tablet: liste ile kişi paneli aynı anda sığmaz; biri gösterilir */
     const [showDetail, setShowDetail] = useState(false);
+    /** İmza ayarları açıkken: firmanın kayıtlı ayarları (hiç girilmemişse null) */
+    const [settingsPanel, setSettingsPanel] = useState<{ initial: SignatureSettings | null } | null>(null);
+    const [openingSettings, setOpeningSettings] = useState(false);
+
+    async function openSettings() {
+        setOpeningSettings(true);
+        try {
+            setSettingsPanel({ initial: await fetchSignatureSettings() });
+        } catch (err) {
+            setLoadError(errMsg(err, "İmza ayarları açılamadı."));
+        } finally {
+            setOpeningSettings(false);
+        }
+    }
 
     const load = useCallback(async () => {
         setRefreshing(true);
@@ -164,20 +181,46 @@ export function AllSignaturesScreen() {
                         Çalışanların imzaları kişi kartlarından otomatik oluşur.
                     </p>
                 </div>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 gap-1.5"
-                    disabled={refreshing}
-                    onClick={() => void load()}
-                >
-                    <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
-                    Yenile
-                </Button>
+                <div className="flex gap-2">
+                    {canEdit && !settingsPanel && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1.5"
+                            disabled={openingSettings}
+                            onClick={() => void openSettings()}
+                        >
+                            {openingSettings ? (
+                                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                            ) : (
+                                <SlidersHorizontal className="size-3.5" aria-hidden />
+                            )}
+                            İmza ayarları
+                        </Button>
+                    )}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5"
+                        disabled={refreshing}
+                        onClick={() => void load()}
+                    >
+                        <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
+                        Yenile
+                    </Button>
+                </div>
             </div>
 
-            {loadError && !people ? (
+            {settingsPanel ? (
+                <SignatureSettingsPanel
+                    initial={settingsPanel.initial}
+                    onClose={() => setSettingsPanel(null)}
+                    // Ayar değişince kişilerin imza resimleri yeniden çizilir
+                    onSaved={() => renderedCache.clear()}
+                />
+            ) : loadError && !people ? (
                 <div
                     role="alert"
                     className="flex items-start gap-2.5 rounded-lg border border-warning-border border-l-4 bg-warning-muted px-4 py-3 text-sm text-warning"
@@ -621,6 +664,7 @@ function PreviewCard({
                         email: person.email,
                     },
                     signatureAssetBaseUrl(),
+                    await fetchSignatureSettings(),
                 ),
             );
             const value = { imageUrl, fileName: signatureJpegFileName(person.fullName) };
@@ -642,7 +686,7 @@ function PreviewCard({
 
     async function onCopy() {
         try {
-            await copyPlainText(SIGNATURE_LEGAL_TEXT);
+            await copyPlainText(signatureLegalText(await fetchSignatureSettings()));
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {

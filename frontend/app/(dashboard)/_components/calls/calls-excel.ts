@@ -51,7 +51,7 @@ function resultText(call: SwitchboardCall): string {
 export async function downloadCallsExcel(calls: SwitchboardCall[], title: string) {
     const { default: ExcelJS } = await import("exceljs");
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = "Akkaş Kokpit";
+    workbook.creator = "Koqpit";
     workbook.created = new Date();
 
     const sheet = workbook.addWorksheet("Gelen aramalar", {

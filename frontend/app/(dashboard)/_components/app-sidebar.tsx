@@ -28,7 +28,7 @@ import {
 } from "../_lib/navigation";
 import { hasPermission } from "../_lib/permissions";
 import { canSeeNavItem, useRecordAccess } from "../_lib/record-access";
-import { BrandMark } from "./brand-mark";
+import { BrandInitial, BrandMark } from "./brand-mark";
 import { NavBadge, NavGroupBadge } from "./nav-badge";
 import { NavNewBadge, NavNewGroupBadge, useNavNewTracker } from "./nav-new";
 
@@ -447,13 +447,8 @@ export function AppSidebar() {
           )}
         >
           {collapsed ? (
-            // Dar menüde logonun "A" işareti (turkuaz, koyu zeminde görünür)
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src="/brand/akkas-a-mark.png"
-              alt="Akkaş Kokpit"
-              className="size-9 object-contain"
-            />
+            // Dar menüde turkuaz qp işareti
+            <BrandInitial />
           ) : (
             <BrandMark className="w-20 max-w-full" />
           )}

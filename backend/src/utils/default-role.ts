@@ -12,10 +12,23 @@ const ROLE_NAME_FOR: Record<UserRole, string | null> = {
   USER: "Çalışan",
 };
 
-async function findRoleIdFor(legacyRole: UserRole): Promise<number | null> {
+/** Kişinin firmasındaki, eski role karşılık gelen rol (her firmanın kendi rolleri var) */
+async function findRoleIdFor(
+  userId: number,
+  legacyRole: UserRole,
+): Promise<number | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { tenantId: true },
+  });
+  if (!user) return null;
+
   const name = ROLE_NAME_FOR[legacyRole];
   const role = await prisma.role.findFirst({
-    where: name === null ? { isSystem: true } : { name },
+    where:
+      name === null
+        ? { tenantId: user.tenantId, isSystem: true }
+        : { tenantId: user.tenantId, name },
     select: { id: true },
   });
   return role?.id ?? null;
@@ -26,7 +39,7 @@ export async function assignDefaultRole(
   userId: number,
   legacyRole: UserRole,
 ): Promise<void> {
-  const roleId = await findRoleIdFor(legacyRole);
+  const roleId = await findRoleIdFor(userId, legacyRole);
   if (!roleId) return;
 
   await prisma.userRoleAssignment.upsert({
@@ -65,7 +78,7 @@ export async function syncLegacyRoleChange(
 ): Promise<void> {
   if (oldRole === newRole) return;
 
-  const oldRoleId = await findRoleIdFor(oldRole);
+  const oldRoleId = await findRoleIdFor(userId, oldRole);
   if (oldRoleId) {
     await prisma.userRoleAssignment.deleteMany({
       where: { userId, roleId: oldRoleId },

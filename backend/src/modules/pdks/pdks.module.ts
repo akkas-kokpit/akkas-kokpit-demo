@@ -3,6 +3,7 @@ import { PdksController } from "../../controllers/pdks.controller.js";
 import { PdksRepository } from "../../repositories/pdks.repository.js";
 import { PdksService } from "../../services/pdks.service.js";
 import { notifyWeeklyLateArrivals } from "../../services/pdks-late-alerts.js";
+import { forEachTenant } from "../../utils/tenant-jobs.js";
 
 const pdksRepository = new PdksRepository();
 const pdksService = new PdksService(pdksRepository);
@@ -14,7 +15,7 @@ export function startPdksJobs(): () => void {
     if (running) return;
     running = true;
     try {
-      await pdksService.closeFinishedSessions();
+      await forEachTenant("ÇSYS", () => pdksService.closeFinishedSessions());
     } catch (error) {
       console.error("ÇSYS mesai kontrolü yapılamadı:", error);
     } finally {
@@ -28,8 +29,10 @@ export function startPdksJobs(): () => void {
     if (lateRunning) return;
     lateRunning = true;
     try {
-      const sent = await notifyWeeklyLateArrivals();
-      if (sent > 0) console.info(`[ÇSYS] ${sent} geç kalma uyarısı oluşturuldu.`);
+      await forEachTenant("ÇSYS", async () => {
+        const sent = await notifyWeeklyLateArrivals();
+        if (sent > 0) console.info(`[ÇSYS] ${sent} geç kalma uyarısı oluşturuldu.`);
+      });
     } catch (error) {
       console.error("ÇSYS geç kalma kontrolü yapılamadı:", error);
     } finally {

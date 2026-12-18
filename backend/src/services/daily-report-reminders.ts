@@ -25,6 +25,7 @@ import { prisma } from "../config/env.js";
 import { LEAVE_HOLIDAYS } from "../constants/leave-holidays.js";
 import { todayInIstanbul } from "../utils/istanbul-date.js";
 import { pushConfigured, sendPushToUser } from "./push.service.js";
+import { forEachTenant } from "../utils/tenant-jobs.js";
 
 /** Kontrol aralığı */
 const CHECK_EVERY_MS = 5 * 60 * 1000;
@@ -204,12 +205,14 @@ export function startDailyReportReminders(): void {
     if (running || istanbulHour(new Date()) !== hour) return;
     running = true;
     try {
-      const counts = await sendDailyReportReminders();
-      if (counts.sent + counts.failed > 0) {
-        console.info(
-          `[rapor hatırlatma] ${counts.sent} kişiye gönderildi, ${counts.failed} kişiye ulaşmadı.`,
-        );
-      }
+      await forEachTenant("rapor hatırlatma", async () => {
+        const counts = await sendDailyReportReminders();
+        if (counts.sent + counts.failed > 0) {
+          console.info(
+            `[rapor hatırlatma] ${counts.sent} kişiye gönderildi, ${counts.failed} kişiye ulaşmadı.`,
+          );
+        }
+      });
     } catch (error) {
       console.error("[rapor hatırlatma] Gönderilemedi:", error);
     } finally {

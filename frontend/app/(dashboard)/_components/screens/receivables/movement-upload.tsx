@@ -180,7 +180,7 @@ export function MovementUpload({ groupCompanies, onDone }: { groupCompanies: str
               value={`${preview.linkedFirms} / ${preview.firms}`}
               hint={
                 preview.linkedFirms < preview.firms
-                  ? `${preview.firms - preview.linkedFirms} firma bakiye listesinde ve Kokpit'te yok`
+                  ? `${preview.firms - preview.linkedFirms} firma bakiye listesinde ve Koqpit'te yok`
                   : "Hepsi bakiye listesindeki firmalarla eşleşti"
               }
             />
@@ -228,7 +228,7 @@ export function MovementUpload({ groupCompanies, onDone }: { groupCompanies: str
                       <td>
                         <div className="font-medium">{f.title}</div>
                         {!f.linked && (
-                          <div className="text-xs text-amber-700">Bakiye listesinde ve Kokpit&apos;te yok</div>
+                          <div className="text-xs text-amber-700">Bakiye listesinde ve Koqpit&apos;te yok</div>
                         )}
                       </td>
                       <td className="text-right tabular-nums">{formatMoney(f.paid)}</td>

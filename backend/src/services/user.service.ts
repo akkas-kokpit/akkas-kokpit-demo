@@ -82,7 +82,8 @@ export class UserService {
     }));
   }
 
-  async create(payload: CreateUserInput): Promise<UserListItem> {
+  /** Yeni kişi, ekleyen kişinin firmasına eklenir */
+  async create(payload: CreateUserInput, tenantId: number): Promise<UserListItem> {
     const email = normalizeEmail(payload.email);
 
     if (await this.userRepository.findByEmail(email)) {
@@ -102,6 +103,7 @@ export class UserService {
 
     try {
       const user = await this.userRepository.create({
+        tenant: { connect: { id: tenantId } },
         firstName: payload.firstName.trim(),
         lastName: payload.lastName.trim(),
         email,

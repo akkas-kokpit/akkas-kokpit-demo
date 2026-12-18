@@ -316,7 +316,7 @@ function VisitorDayDocument({ data }: { data: VisitorDayData }) {
             <Page size="A4" orientation="landscape" style={styles.page}>
                 <View style={styles.footerLine} fixed />
                 <Text style={styles.footerLeft} fixed>
-                    Akkaş Kokpit · Ziyaretçi listesi · {dateText} · Oluşturma: {printedAt}
+                    Koqpit · Ziyaretçi listesi · {dateText} · Oluşturma: {printedAt}
                 </Text>
                 <Text
                     style={styles.footerRight}

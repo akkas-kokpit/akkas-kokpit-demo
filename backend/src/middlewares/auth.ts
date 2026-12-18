@@ -3,11 +3,13 @@ import type { NextFunction, Request, Response } from "express";
 import type { ModuleCode } from "../constants/modules.js";
 import type { Permission } from "../constants/permissions.js";
 import { AppError } from "../errors/app-error.js";
+import { TENANT_INACTIVE_MESSAGE } from "../constants/auth.js";
 import type { UserRole } from "../generated/prisma/client.js";
 import { AuthSessionRepository } from "../repositories/auth-session.repository.js";
 import { collectPermissions } from "../utils/effective-permissions.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { verifyAccessToken } from "../utils/jwt.js";
+import { runWithTenant } from "../utils/tenant-context.js";
 
 const authSessionRepository = new AuthSessionRepository();
 
@@ -63,8 +65,18 @@ export const authenticate = async (
       });
     }
 
+
+    // Firma pasife alınınca açık oturumlar da hemen geçersiz olur
+    if (!session.user.tenant.isActive) {
+      throw new AppError(TENANT_INACTIVE_MESSAGE, {
+        statusCode: HTTP_STATUS.UNAUTHORIZED,
+        code: "TENANT_INACTIVE",
+      });
+    }
+
     req.user = {
       id: session.user.id,
+      tenantId: session.user.tenantId,
       role: session.user.role,
       mustChangePassword: session.user.mustChangePassword,
       modules: session.user.modules.map((item) => item.module.code),
@@ -72,7 +84,9 @@ export const authenticate = async (
     };
 
     res.locals.authSessionId = session.id;
-    next();
+    // İsteğin geri kalanı kişinin firması bağlamında çalışır: firmaya ait
+    // tablolardaki sorgular otomatik olarak bu firmaya süzülür
+    runWithTenant(session.user.tenantId, () => next());
   } catch (error) {
     next(error);
   }

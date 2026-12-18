@@ -4,6 +4,7 @@ import type {
 } from "../generated/prisma/client.js";
 
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 const personSelect = {
     id: true,
@@ -116,7 +117,7 @@ export class AssetRepository {
 
     async createCategory(name: string) {
         return prisma.assetCategory.create({
-            data: { name },
+            data: { name, tenantId: requireTenantId() },
             select: { id: true, name: true },
         });
     }
@@ -234,12 +235,15 @@ export class AssetRepository {
      * replacesAssetId: bu cihaz arızalı bir cihazın yerine veriliyorsa o cihaz.
      */
     async create(
-        data: Prisma.AssetUncheckedCreateInput,
+        data: Omit<Prisma.AssetUncheckedCreateInput, "tenantId">,
         events: AssetEventData[],
         replacesAssetId: number | null,
     ): Promise<number> {
         return prisma.$transaction(async (tx) => {
-            const asset = await tx.asset.create({ data, select: { id: true } });
+            const asset = await tx.asset.create({
+                data: { ...data, tenantId: requireTenantId() },
+                select: { id: true },
+            });
 
             for (const event of events) {
                 await tx.assetEvent.create({

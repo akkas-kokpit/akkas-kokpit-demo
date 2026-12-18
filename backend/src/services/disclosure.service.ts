@@ -1,26 +1,61 @@
 import { createHash } from "node:crypto";
 
 import { prisma } from "../config/env.js";
-import { DISCLOSURE } from "../content/disclosure.js";
+import { DISCLOSURE, type DisclosureText } from "../content/disclosure.js";
+import { buildTemplateDisclosure } from "../content/disclosure-template.js";
 import { AppError } from "../errors/app-error.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
+import { requireTenantId } from "../utils/tenant-context.js";
+import { TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
 
 export type DisclosureStatus = {
+    /** Firmanın güncel metni; firmaya metin tanımlanmadıysa null (pencere açılmaz) */
     disclosure: {
         version: string;
         title: string;
         draft: boolean;
         body: string;
-    };
+    } | null;
     /** Kişinin bu sürümü okuduğu an (ISO); okumadıysa null */
     acknowledgedAt: string | null;
 };
 
 /** Gösterilen metnin özeti: kayıtta tam olarak hangi metnin okunduğunu kanıtlar */
-function contentHash(): string {
+function contentHash(text: DisclosureText): string {
     return createHash("sha256")
-        .update(`${DISCLOSURE.version}\n${DISCLOSURE.title}\n${DISCLOSURE.body}`)
+        .update(`${text.version}\n${text.title}\n${text.body}`)
         .digest("hex");
+}
+
+/**
+ * Firmanın güncel aydınlatma metni:
+ * 1. Firmaya yüklenmiş kendi metni (en sonuncusu)
+ * 2. Demo firması: koddaki Akkaş metni (content/disclosure.ts)
+ * 3. Veri sorumlusu bilgileri girilmişse: Koqpit şablon metni
+ * 4. Hiçbiri yoksa null: pencere açılmaz
+ */
+async function activeDisclosure(tenantId: number): Promise<DisclosureText | null> {
+    const own = await prisma.tenantDisclosure.findFirst({
+        where: { tenantId },
+        orderBy: { createdAt: "desc" },
+        select: { version: true, title: true, body: true },
+    });
+    if (own) return { ...own, draft: false };
+
+    if (tenantId === TEMPLATE_TENANT_ID) return DISCLOSURE;
+
+    const tenant = await prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { name: true, legalName: true, legalAddress: true, kvkkEmail: true },
+    });
+    if (!tenant?.legalName || !tenant.legalAddress || !tenant.kvkkEmail) return null;
+
+    return buildTemplateDisclosure({
+        firmName: tenant.name,
+        legalName: tenant.legalName,
+        legalAddress: tenant.legalAddress,
+        kvkkEmail: tenant.kvkkEmail,
+    });
 }
 
 /** Aydınlatma kayıtları sayfasındaki satır: aktif her kişi, güncel sürümü okudu mu */
@@ -46,16 +81,19 @@ export type DisclosureReport = {
 
 export class DisclosureService {
     async getStatus(userId: number): Promise<DisclosureStatus> {
+        const text = await activeDisclosure(requireTenantId());
+        if (!text) return { disclosure: null, acknowledgedAt: null };
+
         const row = await prisma.disclosureAcknowledgement.findUnique({
-            where: { userId_version: { userId, version: DISCLOSURE.version } },
+            where: { userId_version: { userId, version: text.version } },
             select: { createdAt: true },
         });
         return {
             disclosure: {
-                version: DISCLOSURE.version,
-                title: DISCLOSURE.title,
-                draft: DISCLOSURE.draft,
-                body: DISCLOSURE.body,
+                version: text.version,
+                title: text.title,
+                draft: text.draft,
+                body: text.body,
             },
             acknowledgedAt: row?.createdAt.toISOString() ?? null,
         };
@@ -71,7 +109,8 @@ export class DisclosureService {
         version: unknown,
         meta: { ipAddress?: string; userAgent?: string },
     ): Promise<DisclosureStatus> {
-        if (version !== DISCLOSURE.version) {
+        const text = await activeDisclosure(requireTenantId());
+        if (!text || version !== text.version) {
             throw new AppError("Aydınlatma metni güncellendi. Lütfen yeni metni okuyun.", {
                 statusCode: HTTP_STATUS.CONFLICT,
                 code: "DISCLOSURE_VERSION_CHANGED",
@@ -79,11 +118,11 @@ export class DisclosureService {
         }
 
         await prisma.disclosureAcknowledgement.upsert({
-            where: { userId_version: { userId, version: DISCLOSURE.version } },
+            where: { userId_version: { userId, version: text.version } },
             create: {
                 userId,
-                version: DISCLOSURE.version,
-                contentHash: contentHash(),
+                version: text.version,
+                contentHash: contentHash(text),
                 ipAddress: meta.ipAddress ?? null,
                 userAgent: meta.userAgent?.slice(0, 500) ?? null,
             },
@@ -98,6 +137,8 @@ export class DisclosureService {
      * okuyup okumadığı. Okumayanlar önce, sonra ada göre.
      */
     async getReport(): Promise<DisclosureReport> {
+        const text = await activeDisclosure(requireTenantId());
+
         const users = await prisma.user.findMany({
             where: { isActive: true },
             select: {
@@ -119,7 +160,9 @@ export class DisclosureService {
         });
 
         const rows: DisclosureReportRow[] = users.map((u) => {
-            const current = u.disclosureAcknowledgements.find((a) => a.version === DISCLOSURE.version);
+            const current = text
+                ? u.disclosureAcknowledgements.find((a) => a.version === text.version)
+                : undefined;
             const previous = current ? undefined : u.disclosureAcknowledgements[0];
             return {
                 userId: u.id,
@@ -139,9 +182,9 @@ export class DisclosureService {
         });
 
         return {
-            version: DISCLOSURE.version,
-            title: DISCLOSURE.title,
-            draft: DISCLOSURE.draft,
+            version: text?.version ?? "-",
+            title: text?.title ?? "Bu firma için aydınlatma metni tanımlanmadı",
+            draft: text?.draft ?? false,
             rows,
         };
     }

@@ -21,11 +21,12 @@ import {
     copySignatureHtml,
     downloadSignatureHtml,
     downloadSignatureJpeg,
-    SIGNATURE_LEGAL_TEXT,
     signatureAssetBaseUrl,
+    signatureLegalText,
     signatureDocument,
 } from "@/lib/email-signature";
 import type { PersonnelProfile } from "@/lib/personnel";
+import { useSignatureSettings } from "@/lib/signature-settings";
 import { signaturePhoneOf, toSignatureRow } from "@/lib/signatures";
 import { fullName, type Person } from "@/lib/users";
 
@@ -54,6 +55,8 @@ export function EmailSignatureSection({
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [height, setHeight] = useState(560);
     const [busy, setBusy] = useState<null | "copy" | "jpeg" | "legal">(null);
+    // Firmanın imza ayarları (logo, telefon, gizlilik metni...)
+    const signatureSettings = useSignatureSettings() ?? null;
 
     const name = fullName(person);
     const titleTr = profile.jobTitle?.nameTr ?? null;
@@ -74,8 +77,12 @@ export function EmailSignatureSection({
         [name, person.lastName, titleTr, titleEn, mobile, person.email],
     );
     const html = useMemo(
-        () => buildEmailSignature(signaturePerson, { assetBaseUrl: signatureAssetBaseUrl() }),
-        [signaturePerson],
+        () =>
+            buildEmailSignature(signaturePerson, {
+                assetBaseUrl: signatureAssetBaseUrl(),
+                settings: signatureSettings,
+            }),
+        [signaturePerson, signatureSettings],
     );
 
     const missing: string[] = [];
@@ -119,7 +126,7 @@ export function EmailSignatureSection({
             "jpeg",
             () =>
                 downloadSignatureJpeg(
-                    buildSignatureForJpeg(signaturePerson, signatureAssetBaseUrl()),
+                    buildSignatureForJpeg(signaturePerson, signatureAssetBaseUrl(), signatureSettings),
                     name,
                 ),
             {
@@ -134,7 +141,7 @@ export function EmailSignatureSection({
     const onLegal = () =>
         run(
             "legal",
-            () => copyPlainText(SIGNATURE_LEGAL_TEXT),
+            () => copyPlainText(signatureLegalText(signatureSettings)),
             { title: "KVKK metni kopyalandı", description: "İmza resminin altına yapıştırın." },
             "Metin kopyalanamadı",
         );

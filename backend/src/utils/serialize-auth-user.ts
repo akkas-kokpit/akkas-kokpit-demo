@@ -8,7 +8,7 @@ export const serializeAuthUser = (
   modules: string[] = [],
   permissions: Permission[] = [],
   teams: string[] = [],
-): AuthUser => {
+): Omit<AuthUser, "tenant"> => {
   return {
     id: user.id,
     firstName: user.firstName,

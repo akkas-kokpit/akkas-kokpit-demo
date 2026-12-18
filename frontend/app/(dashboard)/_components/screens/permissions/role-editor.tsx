@@ -15,8 +15,8 @@ import {
 import { cn } from "@/lib/utils";
 
 import {
-  ALL_PERMISSIONS,
-  groupedPermissions,
+  visibleGroups,
+  visiblePermissionCount,
   pagesForPermission,
   PERMISSION_CATALOG,
 } from "../../../_lib/permission-catalog";
@@ -24,8 +24,6 @@ import {
   BASE_PERMISSIONS,
   type Permission,
 } from "../../../_lib/permissions";
-
-const GROUPS = groupedPermissions();
 
 // Herkese açık işler artık ayrı satır olarak yazılmaz: BASE_PERMISSIONS'taki
 // izinler (Ana sayfa, Günlük Raporum) kendi satırlarında
@@ -231,8 +229,8 @@ function RoleForm({
   function setDirtyState(nextName: string, nextPermissions: Permission[]) {
     onDirtyChange(
       isNew ||
-        nextName.trim() !== initialName ||
-        !sameSet(nextPermissions, initialPermissions),
+      nextName.trim() !== initialName ||
+      !sameSet(nextPermissions, initialPermissions),
     );
   }
 
@@ -352,7 +350,7 @@ function RoleForm({
               {role.userCount} kişide ·{" "}
               {(role.teamCount ?? 0) > 0 && `${role.teamCount} ekipte · `}
               {new Set([...(locked ? [] : BASE_PERMISSIONS), ...permissions]).size} /{" "}
-              {ALL_PERMISSIONS.length} izin
+              {visiblePermissionCount()} izin
             </span>
           )}
           {!isNew && !locked && (
@@ -406,7 +404,7 @@ function RoleForm({
       {/* İzinler */}
       {/* İzinler: sıkı aralıklı liste, sayfa çok uzamasın */}
       <div className="px-4 sm:px-5 pt-0.5 pb-3">
-        {GROUPS.map((group) => (
+        {visibleGroups().map((group) => (
           <fieldset key={group.title} className="border-0 p-0">
             <legend className="pt-3 pb-0.5 text-xs font-semibold text-muted-foreground">
               {group.title}

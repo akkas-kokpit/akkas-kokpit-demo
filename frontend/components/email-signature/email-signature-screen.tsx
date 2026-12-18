@@ -21,11 +21,12 @@ import {
     copySignatureHtml,
     downloadSignatureHtml,
     downloadSignatureJpeg,
-    SIGNATURE_LEGAL_TEXT,
     signatureAssetBaseUrl,
+    signatureLegalText,
     signatureDocument,
 } from "@/lib/email-signature";
 import { fetchProfile, type PersonnelProfile } from "@/lib/personnel";
+import { useSignatureSettings } from "@/lib/signature-settings";
 import { fetchUsers, fullName, type Person } from "@/lib/users";
 
 type Status = { kind: "success" | "error"; text: string } | null;
@@ -105,6 +106,8 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
     const [height, setHeight] = useState(560);
     const [copying, setCopying] = useState(false);
     const [status, setStatus] = useState<Status>(null);
+    // Firmanın imza ayarları (logo, telefon, gizlilik metni...)
+    const signatureSettings = useSignatureSettings() ?? null;
 
     const name = fullName(person);
     const titleTr = profile.jobTitle?.nameTr ?? null;
@@ -121,9 +124,9 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                     mobile: person.phone,
                     email: person.email,
                 },
-                { assetBaseUrl: signatureAssetBaseUrl() },
+                { assetBaseUrl: signatureAssetBaseUrl(), settings: signatureSettings },
             ),
-        [name, person.lastName, titleTr, titleEn, person.phone, person.email],
+        [name, person.lastName, titleTr, titleEn, person.phone, person.email, signatureSettings],
     );
 
     const previewDoc = signatureDocument(html);
@@ -169,6 +172,7 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
                         email: person.email,
                     },
                     signatureAssetBaseUrl(),
+                    signatureSettings,
                 ),
                 name,
             );
@@ -188,7 +192,7 @@ function SignatureCard({ person, profile }: { person: Person; profile: Personnel
 
     async function onLegal() {
         try {
-            await copyPlainText(SIGNATURE_LEGAL_TEXT);
+            await copyPlainText(signatureLegalText(signatureSettings));
             setStatus({ kind: "success", text: "KVKK metni kopyalandı. İmza resminin altına yapıştırın." });
         } catch (err) {
             setStatus({

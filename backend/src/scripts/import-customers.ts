@@ -3,8 +3,10 @@
  * kuralları kullanır: services/customer-import.service.ts
  *
  * Kullanım (backend klasöründe):
- *   npm run import:customers -- "C:\Users\USER\Desktop\FİRMALAR.xlsx" --dry   (sadece kontrol, yazmaz)
- *   npm run import:customers -- "C:\Users\USER\Desktop\FİRMALAR.xlsx"         (yükler)
+ *   npm run import:customers -- "C:\Users\USER\Desktop\FİRMALAR.xlsx" --firma demo --dry   (sadece kontrol, yazmaz)
+ *   npm run import:customers -- "C:\Users\USER\Desktop\FİRMALAR.xlsx" --firma demo         (yükler)
+ *
+ * --firma: carilerin yükleneceği Koqpit firmasının kısa adı (zorunlu).
  *
  * Sadece ekler ve günceller: yeni firmalar eklenir, mevcut firmaya yeni birim eklenir,
  * boş bilgiler doldurulur. Excel'de olmayan firmalara dokunulmaz.
@@ -23,9 +25,7 @@ import "dotenv/config";
 import { writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { PrismaPg } from "@prisma/adapter-pg";
-
-import { PrismaClient } from "../generated/prisma/client.js";
+import { prisma } from "../config/env.js";
 import {
   applyCustomerImport,
   buildImportPreview,
@@ -40,6 +40,7 @@ import {
   type DedupeGroup,
   type MatchReason,
 } from "../utils/customer-dedupe.js";
+import { runWithTenant } from "../utils/tenant-context.js";
 
 const digits = (value: string | null) => (value ?? "").replace(/\D/g, "");
 const isTcLike = (value: string | null) => digits(value).length === 11;
@@ -54,7 +55,7 @@ function writeReport(filePath: string, groups: DedupeGroup[]) {
   const lines = ["Grup;Risk;Durum;Gerekçe;Excel satırı;Birim (Firma Adı);Ünvan;Adres 1;İlçe;Şehir;Vergi No"];
   const line = (group: number, risk: string, status: string, reason: string, r: CustomerRow) =>
     [String(group), risk, status, reason, String(r.row), r.name, r.title, r.address1, r.district, r.city,
-      isTcLike(r.taxNumber) ? "(TC)" : r.taxNumber]
+    isTcLike(r.taxNumber) ? "(TC)" : r.taxNumber]
       .map(csv)
       .join(";");
 
@@ -94,7 +95,10 @@ async function main() {
   if (args.includes("--replace")) {
     throw new Error("--replace kaldırıldı: firmalara bağlı ziyaret, Check-Up ve teklifler var, cari firmalar silinemez.");
   }
-  const filePath = args.find((arg) => !arg.startsWith("--"));
+  const firmaIndex = args.indexOf("--firma");
+  const slug = firmaIndex >= 0 ? args[firmaIndex + 1]?.trim().toLowerCase() : undefined;
+  if (!slug) throw new Error("Firma seçilmedi: --firma <kısa-ad> ekleyin (ör. --firma demo).");
+  const filePath = args.find((arg, i) => !arg.startsWith("--") && i !== firmaIndex + 1);
   if (!filePath) {
     console.error('Excel dosyasının yolunu verin: npm run import:customers -- "C:\\...\\FİRMALAR.xlsx"');
     process.exit(1);
@@ -103,57 +107,60 @@ async function main() {
   const sheet = await readCustomerWorkbook(filePath);
   const report = writeReport(filePath, dedupeCustomers(sheet.rows));
 
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("DATABASE_URL tanımlı değil (.env dosyasını kontrol edin).");
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const tenant = await prisma.tenant.findUnique({ where: { slug } });
+  if (!tenant) throw new Error(`"${slug}" kısa adlı firma bulunamadı.`);
+  console.log(`Firma: ${tenant.name}`);
 
   try {
-    const preview = buildImportPreview(sheet, await planCustomerImport(prisma, sheet.rows));
-    const c = preview.counts;
-    console.log(`Sayfa: ${preview.sheetName}`);
-    console.log(`Excel'deki satır: ${c.excelRows} (ünvanı boş, atlanan: ${c.skippedNoTitle}; boş satır: ${c.emptyRows})`);
-    console.log("Birimler (\"Firma Adı\" sütunu):");
-    for (const u of preview.units) console.log(`  ${u.name.padEnd(30)} ${String(u.rowCount).padStart(6)}${u.isNew ? "  << ilk kez görülüyor" : ""}`);
-    console.log(`Dosya içinde aynı firmaya birleşen satır: ${c.inFileMergedRows}`);
-    console.log(`Yeni firma:                         ${c.newFirms}`);
-    console.log(`Güncellenecek mevcut firma:         ${c.updatedFirms} (yeni birim eklenen: ${c.addedUnits})`);
-    console.log(`Zaten kayıtlı, değişiklik yok:      ${c.unchanged}`);
-    console.log(`Kontrol edilmeli:                   ${c.review}`);
-    console.log(`Cariye birleşecek kullanıcı firması: ${c.userMerges}`);
-    console.log("Dosya içi birleştirme gerekçeleri (satır sayısı):");
-    for (const [reason, count] of report.counts) console.log(`  ${reason.padEnd(30)} ${count}`);
-    console.log(`Rapor: ${report.out}`);
+    // Bütün okuma ve yazmalar seçilen firmanın içinde
+    await runWithTenant(tenant.id, async () => {
+      const preview = buildImportPreview(sheet, await planCustomerImport(prisma, sheet.rows));
+      const c = preview.counts;
+      console.log(`Sayfa: ${preview.sheetName}`);
+      console.log(`Excel'deki satır: ${c.excelRows} (ünvanı boş, atlanan: ${c.skippedNoTitle}; boş satır: ${c.emptyRows})`);
+      console.log("Birimler (\"Firma Adı\" sütunu):");
+      for (const u of preview.units) console.log(`  ${u.name.padEnd(30)} ${String(u.rowCount).padStart(6)}${u.isNew ? "  << ilk kez görülüyor" : ""}`);
+      console.log(`Dosya içinde aynı firmaya birleşen satır: ${c.inFileMergedRows}`);
+      console.log(`Yeni firma:                         ${c.newFirms}`);
+      console.log(`Güncellenecek mevcut firma:         ${c.updatedFirms} (yeni birim eklenen: ${c.addedUnits})`);
+      console.log(`Zaten kayıtlı, değişiklik yok:      ${c.unchanged}`);
+      console.log(`Kontrol edilmeli:                   ${c.review}`);
+      console.log(`Cariye birleşecek kullanıcı firması: ${c.userMerges}`);
+      console.log("Dosya içi birleştirme gerekçeleri (satır sayısı):");
+      for (const [reason, count] of report.counts) console.log(`  ${reason.padEnd(30)} ${count}`);
+      console.log(`Rapor: ${report.out}`);
 
-    if (dryRun) {
-      console.log("--dry: veritabanına bir şey yazılmadı.");
-      return;
-    }
+      if (dryRun) {
+        console.log("--dry: veritabanına bir şey yazılmadı.");
+        return;
+      }
 
-    const { plan, result } = await applyCustomerImport(prisma, sheet, {
-      fileName: basename(filePath),
-      userId: null,
-    });
-    console.log(
-      `Bitti. Yeni: ${result.created}, güncellenen: ${result.updated} (yeni birim: ${result.addedUnits}, ` +
+      const { plan, result } = await applyCustomerImport(prisma, sheet, {
+        fileName: basename(filePath),
+        userId: null,
+      });
+      console.log(
+        `Bitti. Yeni: ${result.created}, güncellenen: ${result.updated} (yeni birim: ${result.addedUnits}, ` +
         `yeniden aktif: ${result.reactivated}), değişmeyen: ${result.unchanged}, ` +
         `cari kaydına birleştirilen kullanıcı firması: ${result.mergedUserFirms}`,
-    );
+      );
 
-    if (deactivateMissing) {
-      const touchedIds = [...plan.updates.map((u) => u.target.id), ...plan.unchanged.map((u) => u.target.id)];
-      const createdKeys = plan.creates.map((x) => x.group.key);
-      const stale = await prisma.customer.updateMany({
-        where: {
-          source: "CARI",
-          isActive: true,
-          mergedIntoId: null,
-          id: { notIn: touchedIds },
-          OR: [{ importKey: null }, { importKey: { notIn: createdKeys } }],
-        },
-        data: { isActive: false },
-      });
-      console.log(`--deactivate-missing: listede olmadığı için pasif yapılan: ${stale.count}`);
-    }
+      if (deactivateMissing) {
+        const touchedIds = [...plan.updates.map((u) => u.target.id), ...plan.unchanged.map((u) => u.target.id)];
+        const createdKeys = plan.creates.map((x) => x.group.key);
+        const stale = await prisma.customer.updateMany({
+          where: {
+            source: "CARI",
+            isActive: true,
+            mergedIntoId: null,
+            id: { notIn: touchedIds },
+            OR: [{ importKey: null }, { importKey: { notIn: createdKeys } }],
+          },
+          data: { isActive: false },
+        });
+        console.log(`--deactivate-missing: listede olmadığı için pasif yapılan: ${stale.count}`);
+      }
+    });
   } finally {
     await prisma.$disconnect();
   }

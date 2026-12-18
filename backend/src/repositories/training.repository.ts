@@ -1,4 +1,5 @@
 import { prisma } from "../config/env.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 /** Başlıkların bağlı olduğu yer: bir Kokpit sayfası ya da Kokpit dışı bir konu */
@@ -34,8 +35,8 @@ export class TrainingRepository {
     return (result._max.sortOrder ?? -1) + 1;
   }
 
-  create(data: Prisma.TrainingTopicUncheckedCreateInput) {
-    return prisma.trainingTopic.create({ data });
+  create(data: Omit<Prisma.TrainingTopicUncheckedCreateInput, "tenantId">) {
+    return prisma.trainingTopic.create({ data: { ...data, tenantId: requireTenantId() } });
   }
 
   update(id: number, data: Prisma.TrainingTopicUncheckedUpdateInput) {
