@@ -13,6 +13,7 @@ import {
 } from "@/app/(dashboard)/_components/visitors/visitor-day-data";
 import { personName, visitTime, type Visit } from "@/lib/visitors";
 import { formatPhone } from "@/lib/phone";
+import { fitLogo, loadTenantLogoForExport, type ExportLogo } from "@/lib/tenant-logo";
 
 // ---------------------------------------------------------------
 // Günlük ziyaretçi listesi (Excel). PDF ile aynı veri ve aynı düzen,
@@ -69,10 +70,11 @@ type DataRow = { values: CellValue[]; companion?: boolean; styles?: Partial<Reco
  * Seçilen günün (YYYY-MM-DD) ziyaretçi listesini Excel (.xlsx) olarak indirir.
  */
 export async function downloadVisitorDayExcel(options: VisitorDayOptions) {
-    const [{ default: ExcelJS }, data, logo] = await Promise.all([
+    const [{ default: ExcelJS }, data, logo, tenantLogo] = await Promise.all([
         import("exceljs"),
         loadVisitorDay(options),
         loadLogo(),
+        loadTenantLogoForExport(),
     ]);
 
     const workbook = new ExcelJS.Workbook();
@@ -92,7 +94,7 @@ export async function downloadVisitorDayExcel(options: VisitorDayOptions) {
     });
     sheet.columns = COLUMN_WIDTHS.map((width) => ({ width }));
 
-    writeHeader(sheet, workbook, data, logo);
+    writeHeader(sheet, workbook, data, logo, tenantLogo);
     let rowNo = writeStats(sheet, data) + 2;
 
     // --- Gelenler -------------------------------------------------
@@ -219,7 +221,13 @@ function notArrivedValues(v: Visit, index: number, statusText: string): CellValu
 // Bloklar
 // ---------------------------------------------------------------
 
-function writeHeader(sheet: Worksheet, workbook: Workbook, data: VisitorDayData, logo: string | null) {
+function writeHeader(
+    sheet: Worksheet,
+    workbook: Workbook,
+    data: VisitorDayData,
+    logo: string | null,
+    tenantLogo: ExportLogo | null,
+) {
     sheet.getRow(1).height = 30;
     sheet.getRow(2).height = 22;
     for (const r of [1, 2]) {
@@ -244,7 +252,12 @@ function writeHeader(sheet: Worksheet, workbook: Workbook, data: VisitorDayData,
     printed.font = { size: 9, color: { argb: "FFD4F1F8" } };
     printed.alignment = { horizontal: "right", vertical: "middle", wrapText: true };
 
-    if (logo) {
+    if (tenantLogo) {
+        // Firma logosu: koyu bantta görünsün diye A-B sütunları beyaz zemin
+        for (const r of [1, 2]) for (const c of [1, 2]) fill(sheet.getRow(r).getCell(c), C.white);
+        const imageId = workbook.addImage({ base64: tenantLogo.base64, extension: tenantLogo.extension });
+        sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: fitLogo(tenantLogo, 200, 60) });
+    } else if (logo) {
         const imageId = workbook.addImage({ base64: logo, extension: "png" });
         sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: { width: 96, height: 38 } });
     }

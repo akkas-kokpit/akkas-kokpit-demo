@@ -2,6 +2,7 @@ import type { User } from "../generated/prisma/client.js";
 
 import { env, prisma } from "../config/env.js";
 import { TENANT_INACTIVE_MESSAGE } from "../constants/auth.js";
+import { tenantLogoUrl } from "../utils/tenant-logo-storage.js";
 import { permissionsAllowedByModules } from "../constants/tenant-modules.js";
 import { AppError } from "../errors/app-error.js";
 import type { AuthSessionRepository } from "../repositories/auth-session.repository.js";
@@ -215,7 +216,13 @@ export class AuthService {
       this.userRepository.findGender(user.id),
       prisma.tenant.findUniqueOrThrow({
         where: { id: user.tenantId },
-        select: { id: true, slug: true, name: true, modules: { select: { moduleCode: true } } },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          logoFile: true,
+          modules: { select: { moduleCode: true } },
+        },
       }),
     ]);
 
@@ -228,6 +235,7 @@ export class AuthService {
         id: tenant.id,
         slug: tenant.slug,
         name: tenant.name,
+        logoUrl: tenantLogoUrl(tenant.logoFile),
         modules: tenant.modules.map((item) => item.moduleCode),
         allowedPermissions: [
           ...permissionsAllowedByModules(tenant.modules.map((item) => item.moduleCode)),

@@ -17,6 +17,7 @@ import {
 } from "@/app/(dashboard)/_components/visitors/visitor-day-data";
 import { personName, visitTime, type Visit } from "@/lib/visitors";
 import { formatPhone } from "@/lib/phone";
+import { fitLogo, loadTenantLogoForExport, type ExportLogo } from "@/lib/tenant-logo";
 
 // ---------------------------------------------------------------
 // Günlük ziyaretçi listesi (PDF). Üstte özet kutuları; sonra gelenler
@@ -69,6 +70,15 @@ const styles = StyleSheet.create({
         paddingHorizontal: 14,
     },
     logo: { height: 30, width: 76, objectFit: "contain", marginRight: 14 },
+    tenantLogoBox: {
+        backgroundColor: "#ffffff",
+        borderRadius: 4,
+        paddingVertical: 4,
+        paddingHorizontal: 6,
+        marginRight: 14,
+        alignItems: "center",
+        justifyContent: "center",
+    },
     bandText: { flex: 1 },
     title: { fontSize: 16, fontWeight: 700, color: "#ffffff" },
     subtitle: { fontSize: 10, marginTop: 2, color: C.accent },
@@ -304,7 +314,7 @@ function arrivedRows(arrived: Visit[]): Cell[][] {
 // Belge
 // ---------------------------------------------------------------
 
-function VisitorDayDocument({ data }: { data: VisitorDayData }) {
+function VisitorDayDocument({ data, tenantLogo }: { data: VisitorDayData; tenantLogo: ExportLogo | null }) {
     const { arrived, missed, cancelled } = data;
     const summary = daySummary(data);
     const printedAt = new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
@@ -326,8 +336,16 @@ function VisitorDayDocument({ data }: { data: VisitorDayData }) {
                 />
 
                 <View style={styles.band}>
-                    {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, alt yok */}
-                    <Image src="/brand/koqpit-yazi.png" style={styles.logo} />
+                    {tenantLogo ? (
+                        // Firma logosu: koyu bantta görünsün diye beyaz kutuda
+                        <View style={styles.tenantLogoBox}>
+                            {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, alt yok */}
+                            <Image src={tenantLogo.dataUrl} style={fitLogo(tenantLogo, 110, 32)} />
+                        </View>
+                    ) : (
+                        // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, alt yok
+                        <Image src="/brand/koqpit-yazi.png" style={styles.logo} />
+                    )}
                     <View style={styles.bandText}>
                         <Text style={styles.title}>Günlük ziyaretçi listesi</Text>
                         <Text style={styles.subtitle}>
@@ -421,7 +439,7 @@ function VisitorDayDocument({ data }: { data: VisitorDayData }) {
  * o gün giriş yapanlar + o gün beklenip giriş yapmamış kayıtlar.
  */
 export async function downloadVisitorDayPdf(options: VisitorDayOptions) {
-    const data = await loadVisitorDay(options);
-    const blob = await pdf(<VisitorDayDocument data={data} />).toBlob();
+    const [data, tenantLogo] = await Promise.all([loadVisitorDay(options), loadTenantLogoForExport()]);
+    const blob = await pdf(<VisitorDayDocument data={data} tenantLogo={tenantLogo} />).toBlob();
     saveBlob(blob, `Ziyaretçi listesi ${options.day}.pdf`);
 }

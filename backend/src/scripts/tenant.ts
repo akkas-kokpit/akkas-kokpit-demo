@@ -25,6 +25,11 @@
  *   npm run tenant -- kvkk <kısa-ad>
  * Firmanın kendi metni yoksa Koqpit şablon metni bu bilgilerle gösterilir.
  *
+ * Firma logosu (firmanın gönderdiği PNG ya da JPG; menüde ve çıktılarda görünür):
+ *   npm run tenant -- set-logo <kısa-ad> <dosya.png>
+ *   npm run tenant -- remove-logo <kısa-ad>
+ * Sunucuda dosya önce konteynere kopyalanır: docker cp logo.png <konteyner>:/tmp/logo.png
+ *
  * Firmanın ilk yöneticisi: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN <kısa-ad>
  */
 import { randomBytes } from "node:crypto";
@@ -42,6 +47,12 @@ import {
 } from "../constants/tenant-modules.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { ALLOWED_SMTP_PORTS, createMailTransport } from "../utils/mailer.js";
+import { detectSignatureImageType, readSignatureImageSize } from "../utils/signature-storage.js";
+import {
+    deleteTenantLogo,
+    saveTenantLogo,
+    TENANT_LOGO_MAX_SIZE,
+} from "../utils/tenant-logo-storage.js";
 import { createDefaultLists, type DefaultListCounts } from "../utils/tenant-defaults.js";
 import {
     createDefaultRoles,
@@ -66,7 +77,9 @@ const USAGE = `Kullanım:
   npm run tenant -- remove-mail <kısa-ad>
   npm run tenant -- set-kvkk <kısa-ad> --unvan "<Veri sorumlusu unvanı>" --adres "<Adres>" --eposta <adres>
   npm run tenant -- set-kvkk-metin <kısa-ad> <dosya.txt> [--baslik "<Başlık>"]
-  npm run tenant -- kvkk <kısa-ad>`;
+  npm run tenant -- kvkk <kısa-ad>
+  npm run tenant -- set-logo <kısa-ad> <dosya.png|dosya.jpg>
+  npm run tenant -- remove-logo <kısa-ad>`;
 
 /** ÇSYS QR kodunun içindeki yazı: tahmin edilemez, firmaya özel */
 function newQrCode(slug: string, kind: "giris" | "cikis"): string {
@@ -134,6 +147,7 @@ async function list() {
         );
         console.log(`    Modüller: ${modules}`);
         console.log(`    E-posta: ${mail}`);
+        console.log(`    Logo: ${tenant.logoFile ? "var" : "yok (menüde firma adı yazar)"}`);
     }
 }
 
@@ -558,6 +572,44 @@ async function setKvkkText(args: string[]) {
     console.log(`  ${body.length} karakter. Çalışanlar bir sonraki girişte yeni metni okuyacak.`);
 }
 
+/** Firma logosunu yükler (eskisinin yerine geçer) */
+async function setLogo(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const file = args[1];
+    if (!file || file.startsWith("--")) throw new Error(USAGE);
+    const tenant = await findTenant(slug);
+
+    const buffer = await readFile(file);
+    if (buffer.length > TENANT_LOGO_MAX_SIZE) {
+        throw new Error("Logo en fazla 1 MB olabilir. Daha küçük bir dosya isteyin ya da küçültün.");
+    }
+    const ext = detectSignatureImageType(buffer);
+    if (!ext) throw new Error("Logo PNG ya da JPG olmalı (SVG, PDF kabul edilmez).");
+    const size = readSignatureImageSize(buffer, ext);
+    if (size && (size.width < 120 || size.height < 40)) {
+        throw new Error(`Logo çok küçük (${size.width}×${size.height}). En az 120×40 piksel olmalı.`);
+    }
+
+    const storedName = await saveTenantLogo(buffer, ext);
+    await prisma.tenant.update({ where: { id: tenant.id }, data: { logoFile: storedName } });
+    await deleteTenantLogo(tenant.logoFile);
+
+    console.log(`${tenant.name} logosu yüklendi${size ? ` (${size.width}×${size.height}, ${ext.toUpperCase()})` : ""}.`);
+    if (ext === "jpg") console.log("  Not: JPG'de zemin beyaz kalır; saydam zeminli PNG daha iyi görünür.");
+    console.log("  Kullanıcılar sayfayı yenileyince menüde görünür.");
+}
+
+async function removeLogo(args: string[]) {
+    const tenant = await findTenant(parseSlug(args[0]));
+    if (!tenant.logoFile) {
+        console.log(`${tenant.name} için yüklü logo yok.`);
+        return;
+    }
+    await prisma.tenant.update({ where: { id: tenant.id }, data: { logoFile: null } });
+    await deleteTenantLogo(tenant.logoFile);
+    console.log(`${tenant.name} logosu kaldırıldı; menüde yine firma adı yazacak.`);
+}
+
 /** Firmanın şu an gördüğü metin hangisi */
 async function showKvkk(args: string[]) {
     const slug = parseSlug(args[0]);
@@ -631,6 +683,10 @@ async function main() {
             return setKvkkText(args);
         case "kvkk":
             return showKvkk(args);
+        case "set-logo":
+            return setLogo(args);
+        case "remove-logo":
+            return removeLogo(args);
         default:
             throw new Error(USAGE);
     }

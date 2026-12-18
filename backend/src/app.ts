@@ -42,6 +42,7 @@ import { switchboardCallRouter } from "./routes/switchboard-call.routes.js";
 import { visitorRouter } from "./routes/visitor.routes.js";
 import { pushRouter } from "./routes/push.routes.js";
 import { signatureSettingsRouter } from "./routes/signature-settings.routes.js";
+import { tenantLogoRouter } from "./routes/tenant-logo.routes.js";
 
 export const app = express();
 
@@ -132,6 +133,7 @@ app.use("/api/announcements", announcementRouter);
 app.use("/api/chat", chatRouter);
 // Mail imzası ayarları (firma başına)
 app.use("/api/signature-settings", signatureSettingsRouter);
+app.use("/api/tenant-logos", tenantLogoRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

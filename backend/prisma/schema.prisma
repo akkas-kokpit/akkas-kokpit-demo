@@ -859,6 +859,10 @@ model Tenant {
   legalAddress String?
   kvkkEmail    String?
 
+  /// Firma logosu: yüklenen dosyanın sunucudaki adı (utils/tenant-logo-storage.ts).
+  /// Operasyon yükler: npm run tenant -- set-logo <kısa-ad> <dosya.png>. Menüde ve çıktılarda görünür.
+  logoFile     String?
+
   modules TenantModule[]
   users   User[]
   roles   Role[]

@@ -41,6 +41,8 @@ export type AuthTenant = {
   id: number;
   slug: string;
   name: string;
+  /** Firma logosunun adresi (/tenant-logos/...; API adresinin arkasına eklenir); yoksa null */
+  logoUrl: string | null;
   modules: string[];
   /** Firmanın açık modüllerine göre verilebilecek yetkiler (Yetkilendirme ekranı bunları gösterir) */
   allowedPermissions: string[];

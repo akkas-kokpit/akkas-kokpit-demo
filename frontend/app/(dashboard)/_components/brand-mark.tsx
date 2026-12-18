@@ -2,6 +2,7 @@
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
+import { tenantLogoSrc } from "@/lib/tenant-logo";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,14 +23,39 @@ function KoqpitWord({ className }: { className?: string }) {
 }
 
 /**
- * Menünün ve üst çubuğun başındaki marka alanı: firma adı, altında "koqpit".
- * Firma bilgisi henüz gelmemişse (eski oturum) logo gösterilir.
+ * Menünün ve üst çubuğun başındaki marka alanı: firma logosu (yoksa firma adı),
+ * altında "koqpit". Firma bilgisi henüz gelmemişse (eski oturum) logo gösterilir.
  */
-export function BrandMark({ className }: { className?: string }) {
-  const tenantName = useLiveSessionUser().tenant?.name;
+export function BrandMark({
+  className,
+  compact = false,
+}: {
+  className?: string;
+  /** Üst çubuk (telefon) gibi alçak yerlerde: logo küçük, altında koqpit yazısı yok */
+  compact?: boolean;
+}) {
+  const tenant = useLiveSessionUser().tenant;
+  const tenantName = tenant?.name;
+  const logoSrc = tenantLogoSrc(tenant?.logoUrl);
 
   if (!tenantName) {
     return <KokpitLogo variant="beyaz" className={cn("w-20", className)} />;
+  }
+
+  if (logoSrc) {
+    // Logo zeminsiz, doğrudan menünün üstünde durur. Koyu menüde okunsun diye
+    // firmalardan açık renkli (beyaz yazılı) logo istenir.
+    return (
+      <div title={tenantName} className="flex max-w-full flex-col items-center gap-1.5">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={logoSrc}
+          alt={tenantName}
+          className={cn("w-auto object-contain", compact ? "max-h-7 max-w-28" : "max-h-9 max-w-40")}
+        />
+        {!compact && <KoqpitWord className="w-12 opacity-80" />}
+      </div>
+    );
   }
 
   return (
