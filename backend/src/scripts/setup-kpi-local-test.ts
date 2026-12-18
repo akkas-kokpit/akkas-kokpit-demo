@@ -5,6 +5,9 @@ import {
   kpiRepository,
 } from "../repositories/kpi.repository.js";
 
+/** Yerel deneme dönemi Demo firmasına (1) açılır */
+const TENANT_ID = 1;
+
 async function main() {
   const database = new URL(
     process.env.DATABASE_URL ?? "",
@@ -52,13 +55,8 @@ async function main() {
   const period = await prisma.$transaction(
     async (tx) => {
       const existing =
-        await tx.kpiPeriod.findUnique({
-          where: {
-            startDate_endDate: {
-              startDate,
-              endDate,
-            },
-          },
+        await tx.kpiPeriod.findFirst({
+          where: { tenantId: TENANT_ID, startDate, endDate },
         });
 
       if (
@@ -76,6 +74,7 @@ async function main() {
       const period = existing ??
         await tx.kpiPeriod.create({
           data: {
+            tenantId: TENANT_ID,
             name: "KPI LOCAL TEST 2026-11",
             startDate,
             endDate,

@@ -54,10 +54,9 @@ export class KpiRepository {
     endDate: Date,
     tx: KpiDatabase = prisma,
   ) {
-    return tx.kpiPeriod.findUnique({
-      where: {
-        startDate_endDate: { startDate, endDate },
-      },
+    // Tarihler firma içinde tekil; firma koşulu otomatik filtreden gelir
+    return tx.kpiPeriod.findFirst({
+      where: { startDate, endDate },
     });
   }
 

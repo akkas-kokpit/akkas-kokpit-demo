@@ -22,6 +22,7 @@ import { getIstanbulDate } from "./pdks.service.js";
 import { AUTO_SOURCES, autoValuesFor, type AutoValues } from "./performance-auto.service.js";
 import { punctualityFor } from "./performance-punctuality.service.js";
 import { workScoresFor, type WorkScore } from "./performance-work.service.js";
+import { requireTenantId } from "../utils/tenant-context.js";
 
 /**
  * Performans değerlendirmesi (aylık karne).
@@ -291,10 +292,11 @@ export class PerformanceService {
   // ------------------------------------------------------------------
 
   async getSettings() {
+    const tenantId = requireTenantId();
     return prisma.performanceSetting.upsert({
-      where: { id: 1 },
+      where: { tenantId },
       update: {},
-      create: { id: 1 },
+      create: { tenantId },
     });
   }
 
@@ -801,6 +803,7 @@ export class PerformanceService {
     try {
       const period = await prisma.kpiPeriod.create({
         data: {
+          tenantId: requireTenantId(),
           name: customName || nameFor(type, startDate, endDate),
           type,
           startDate,
@@ -1764,10 +1767,11 @@ export class PerformanceService {
         `Ağırlıkların toplamı 100 olmalı (şu an ${total}).`,
       );
     }
+    const tenantId = requireTenantId();
     return prisma.performanceSetting.upsert({
-      where: { id: 1 },
+      where: { tenantId },
       update: input,
-      create: { id: 1, ...input },
+      create: { tenantId, ...input },
     });
   }
 
@@ -1797,6 +1801,7 @@ export class PerformanceService {
     });
     return prisma.performanceCompetency.create({
       data: {
+        tenantId: requireTenantId(),
         name: input.name.trim(),
         description: cleanText(input.description),
         forManager: input.forManager,
