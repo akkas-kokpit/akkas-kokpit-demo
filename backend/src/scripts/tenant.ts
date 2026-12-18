@@ -8,6 +8,7 @@
  *   npm run tenant -- deactivate <kısa-ad>
  *   npm run tenant -- activate <kısa-ad>
  *   npm run tenant -- qr <kısa-ad> [--yenile]
+ *   npm run tenant -- admin-yetkileri <kısa-ad>
  *
  * E-posta (firmanın mail hesabı; firma kendisi göremez / değiştiremez):
  *   npm run tenant -- set-mail <kısa-ad> --host <sunucu> --port <587|465|25> --gonderen-adi "<Ad>"
@@ -40,7 +41,11 @@ import {
 } from "../constants/tenant-modules.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { ALLOWED_SMTP_PORTS, createMailTransport } from "../utils/mailer.js";
-import { copyTemplateRoles, TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
+import {
+    createDefaultRoles,
+    grantAllPermissionsToAdmin,
+    TEMPLATE_TENANT_ID,
+} from "../utils/tenant-roles.js";
 
 const USAGE = `Kullanım:
   npm run tenant -- list
@@ -50,6 +55,7 @@ const USAGE = `Kullanım:
   npm run tenant -- deactivate <kısa-ad>
   npm run tenant -- activate <kısa-ad>
   npm run tenant -- qr <kısa-ad> [--yenile]
+  npm run tenant -- admin-yetkileri <kısa-ad>
   npm run tenant -- set-mail <kısa-ad> --host <sunucu> --port <587|465|25> --gonderen-adi "<Ad>"
                     --gonderen-adres <adres> [--kullanici <kullanıcı>] [--ssl] [--sifresiz]
   npm run tenant -- mail <kısa-ad>
@@ -154,11 +160,11 @@ async function create(args: string[]) {
         },
     });
 
-    // Varsayılan roller (Admin, Çalışan...) Demo firmasından kopyalanır
-    const roleCount = await copyTemplateRoles(tenant.id);
+    // Başlangıç rolleri: Admin (bütün yetkiler) ve Çalışan (yetkileri Admin seçer)
+    const roleCount = await createDefaultRoles(tenant.id);
 
     console.log(`Firma oluşturuldu: #${tenant.id} ${tenant.slug} · ${tenant.name}`);
-    console.log(`Roller: ${roleCount} rol Demo firmasından kopyalandı`);
+    console.log(`Roller: ${roleCount} rol oluşturuldu (Admin ve Çalışan; Çalışan'ın yetkilerini firmanın Admin'i seçer)`);
     console.log(`Modüller: ${modules.join(", ") || "(modül yok)"}`);
     console.log(`İlk yönetici: npm run create:user -- <Ad> <Soyad> <e-posta> ADMIN ${tenant.slug}`);
     console.log(`ÇSYS QR kodları: npm run tenant -- qr ${tenant.slug}`);
@@ -228,6 +234,18 @@ async function setActive(args: string[], isActive: boolean) {
         isActive
             ? `${tenant.name} aktif edildi (${tenant._count.users} kişi).`
             : `${tenant.name} pasife alındı; ${tenant._count.users} kişinin girişi kapandı.`,
+    );
+}
+
+/** Firmanın Admin rolüne eksik yetkileri ekler (çalışan sayfaları hariç) */
+async function adminPermissions(args: string[]) {
+    const slug = parseSlug(args[0]);
+    const tenant = await findTenant(slug);
+    const added = await grantAllPermissionsToAdmin(tenant.id);
+    console.log(
+        added > 0
+            ? `${tenant.name} Admin rolüne ${added} yetki eklendi. Firmanın açık modüllerinin bütün sayfaları Admin'e açık.`
+            : `${tenant.name} Admin rolünde eksik yetki yok.`,
     );
 }
 
@@ -567,6 +585,8 @@ async function main() {
             return setActive(args, true);
         case "qr":
             return qr(args);
+        case "admin-yetkileri":
+            return adminPermissions(args);
         case "set-mail":
             return setMail(args);
         case "mail":
