@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
         paddingVertical: 10,
         paddingHorizontal: 14,
     },
-    logo: { height: 34, width: 54, objectFit: "contain", marginRight: 14 },
+    logo: { height: 30, width: 76, objectFit: "contain", marginRight: 14 },
     bandText: { flex: 1 },
     title: { fontSize: 16, fontWeight: 700, color: "#ffffff" },
     subtitle: { fontSize: 10, marginTop: 2, color: C.accent },
@@ -327,7 +327,7 @@ function VisitorDayDocument({ data }: { data: VisitorDayData }) {
 
                 <View style={styles.band}>
                     {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, alt yok */}
-                    <Image src="/brand/akkas-kokpit-logo-beyaz.png" style={styles.logo} />
+                    <Image src="/brand/koqpit-yazi.png" style={styles.logo} />
                     <View style={styles.bandText}>
                         <Text style={styles.title}>Günlük ziyaretçi listesi</Text>
                         <Text style={styles.subtitle}>

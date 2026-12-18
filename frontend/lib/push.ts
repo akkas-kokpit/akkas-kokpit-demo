@@ -264,7 +264,7 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
 export const IPHONE_DENIED_HELP =
   "Bu iPhone'da Koqpit bildirim izni kapalı. Ayarlar → Bildirimler → Koqpit'ten aç. " +
   "Listede Koqpit yoksa: ana ekrandaki Koqpit simgesini sil, Safari'de " +
-  "koqpit.akkasgroup.com'u açıp Paylaş → Ana Ekrana Ekle ile yeniden ekle, " +
+  "Koqpit'in adresini açıp Paylaş → Ana Ekrana Ekle ile yeniden ekle, " +
   "açınca ana sayfadaki \"Bildirimleri aç\" düğmesine dokun.";
 
 /**

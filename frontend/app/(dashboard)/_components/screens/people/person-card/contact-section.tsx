@@ -558,7 +558,7 @@ const KIND_TEXT: Record<AccountKind, { title: string; name: string; placeholder:
     OUTLOOK: {
         title: "Ek Outlook hesapları",
         name: "Outlook",
-        placeholder: "ornek@akkasgroup.com",
+        placeholder: "ornek@firma.com",
         empty: "Henüz ek Outlook hesabı eklenmedi.",
     },
     GMAIL: {

@@ -95,6 +95,11 @@ export async function loadUpcomingRecords() {
   const firms = Object.fromEntries(data.vehicles.map(v => [v.id, v.registrationOwner ?? ""])) as Record<number, string>;
   return { entries, firms };
 }
+/** Ruhsat sahibi seçenekleri: firmanın grup şirketleri + araçlarda yazılmış sahipler */
+export async function loadRecordOwners(): Promise<string[]> {
+  const data = await apiFetch<{ owners: string[] }>("/vehicle-records/owners");
+  return data.owners;
+}
 export async function updateRegistrationOwner(id: number, firm: string) {
   await apiFetch(base(id), { method: "PATCH", body: JSON.stringify({ registrationOwner: firm || null }) });
 }

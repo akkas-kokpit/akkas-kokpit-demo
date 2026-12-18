@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fetchVehicles, fullName, type Vehicle } from "@/lib/vehicles";
 import { useSessionUser } from "@/components/auth/route-guard";
-import { loadUpcomingRecords, loadVehicleRecords, persistRecord, removeRecord, updateRegistrationOwner } from "@/lib/vehicle-records";
+import { loadRecordOwners, loadUpcomingRecords, loadVehicleRecords, persistRecord, removeRecord, updateRegistrationOwner } from "@/lib/vehicle-records";
 import { fetchAssignments, formatShort, splitIso, statusOf, todayInIstanbul, type Assignment } from "@/lib/assignments";
 import { PlateBadge } from "./assignments/plate-badge";
 import { ALERT_DAYS, isRenewed, VehicleAlertsBell } from "./vehicles/vehicle-alerts-bell";
@@ -32,19 +32,6 @@ const fields: Record<Kind, Field[]> = {
 };
 export type Entry = { id: string; vehicleId: number; kind: Kind; values: Record<string, string>; attachment?: string };
 
-/**
- * Akkaş Group'un ruhsat sahibi olabilecek firmaları.
- * Yeni firma eklemek için bu listeye bir satır eklemen yeterli.
- */
-const GROUP_FIRMS = [
-  "Akkaş Group",
-  "Erkan Akkaş Danışmanlık Eğitim San. ve Tic. Ltd. Şti.",
-  "Aker Patent · Erkan Akkaş",
-  "Akkaş OSGB",
-  "Akkaş STS",
-  "Akkaş KVK",
-  "Akkaş Teknoloji",
-];
 const inputClass = "h-10 w-full min-w-0 rounded-lg border border-input bg-popover px-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20";
 /** Halka/kart alanlarını Excel'deki tek "TTS" değerine çevirir */
 function ttsOf(v: Record<string, string>) { return v.ring && v.card ? "Halka + Kart" : v.ring ? "Halka" : v.card ? "Kart" : "Yok"; }
@@ -100,6 +87,14 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
   const [firms, setFirms] = useState<Record<number, string>>({});
   const [firmFilter, setFirmFilter] = useState("");
   const firmOf = (v: Vehicle | undefined) => (v ? firms[v.id] ?? "" : "");
+  // Ruhsat sahibi seçenekleri: firmanın grup şirketleri ve daha önce yazılmış sahipler
+  const [owners, setOwners] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    loadRecordOwners().then(list => { if (active) setOwners(list); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const firmOptions = [...new Set([...owners, ...Object.values(firms).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "tr"));
   // Kullanan kişi: Atamalar sayfasıyla aynı kaynaktan (şu an süren ya da sıradaki atama)
   const [assignmentInfo, setAssignmentInfo] = useState<{ vehicleId: number; current: Assignment | null; next: Assignment | null } | null>(null);
   // "Kaydedildi / silindi" bildirimleri 4 saniye sonra kendiliğinden kapansın
@@ -232,7 +227,7 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
         <label className="sr-only" htmlFor="upcoming-firm">Firmaya göre filtrele</label>
         <select id="upcoming-firm" value={firmFilter} onChange={e => setFirmFilter(e.target.value)} className={cn("h-9 max-w-full rounded-lg border px-3 text-sm sm:max-w-xs", firmFilter ? "border-ring bg-card font-medium" : "border-input bg-card text-muted-foreground")}>
           <option value="">Tüm firmalar</option>
-          {GROUP_FIRMS.map(firm => <option key={firm} value={firm}>{firm}</option>)}
+          {firmOptions.map(firm => <option key={firm} value={firm}>{firm}</option>)}
           <option value="none">Firması girilmemiş</option>
         </select>
       </div>
@@ -266,7 +261,7 @@ export function VehicleRecordsScreen({ vehicleId, upcoming = false }: { vehicleI
             {!vehicles.some(item => `${item.plate} ${item.brandModel}`.toLocaleLowerCase("tr-TR").replace(/\s/g, "").includes(vehicleQuery.toLocaleLowerCase("tr-TR").replace(/\s/g, ""))) && <p className="px-3 py-4 text-xs text-subtle">Aramaya uygun araç yok.</p>}</div>
         </div>
       </details>
-      <section className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 xl:grid-cols-[1fr_2fr_1fr_1fr]"><div className="hidden items-start gap-3 sm:flex"><span className="rounded-md bg-secondary p-1.5"><Car className="size-5" /></span><div><p className="text-xs text-subtle">Araç</p><p className="mt-1 font-semibold">{vehicle.brandModel}</p><span className="text-xs text-emerald-700 dark:text-emerald-300">{vehicle.isActive ? "Aktif" : "Pasif"}</span></div></div><FirmSelect disabled={!canManage || busy} vehicle={vehicle} value={firmOf(vehicle)} onChange={firm => changeFirm(vehicle, firm)} /><AssignmentCell vehicle={vehicle} info={assignmentInfo?.vehicleId === vehicle.id ? assignmentInfo : null} /><Identity label="Kayıt özeti" value={`${records.length} kayıt · ${records.filter(e => e.values.due && !e.values.paid && !isRenewed(e, records) && remaining(e.values.due) < 0).length} geciken`} /></section>
+      <section className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 xl:grid-cols-[1fr_2fr_1fr_1fr]"><div className="hidden items-start gap-3 sm:flex"><span className="rounded-md bg-secondary p-1.5"><Car className="size-5" /></span><div><p className="text-xs text-subtle">Araç</p><p className="mt-1 font-semibold">{vehicle.brandModel}</p><span className="text-xs text-emerald-700 dark:text-emerald-300">{vehicle.isActive ? "Aktif" : "Pasif"}</span></div></div><FirmSelect key={`${vehicle.id}:${firmOf(vehicle)}`} disabled={!canManage || busy} vehicle={vehicle} value={firmOf(vehicle)} options={firmOptions} onChange={firm => changeFirm(vehicle, firm)} /><AssignmentCell vehicle={vehicle} info={assignmentInfo?.vehicleId === vehicle.id ? assignmentInfo : null} /><Identity label="Kayıt özeti" value={`${records.length} kayıt · ${records.filter(e => e.values.due && !e.values.paid && !isRenewed(e, records) && remaining(e.values.due) < 0).length} geciken`} /></section>
       <div className="flex flex-wrap items-center gap-2"><div role="group" aria-label="Kayıt türüne göre filtrele" className="flex min-w-0 max-w-full flex-1 gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">{(["Genel", ...kinds] as const).map(k => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); if (k !== "Genel") setClosedKinds(current => current.filter(item => item !== k)); }} className={cn("min-h-9 shrink-0 rounded-md px-2.5 text-xs transition-colors", tab === k ? "bg-secondary font-semibold" : "text-muted-foreground hover:bg-secondary/50")}>{k === "Genel" ? "Tüm kayıtlar" : k}<span className="ml-1.5 text-subtle">{k === "Genel" ? records.length : records.filter(e => e.kind === k).length}</span></button>)}</div>{tab === "Genel" && <button type="button" onClick={() => setClosedKinds(closedKinds.length > 0 ? [] : [...kinds])} className="h-9 shrink-0 rounded-md border border-border bg-card px-2.5 text-xs text-muted-foreground hover:text-foreground">{closedKinds.length > 0 ? "Tümünü aç" : "Tümünü kapat"}</button>}</div>
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {[...kinds].filter(kind => tab === "Genel" || kind === tab)
@@ -335,14 +330,15 @@ function AssignmentCell({ vehicle, info }: { vehicle: Vehicle; info: { current: 
   </Link>;
 }
 function Identity({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><p className="text-xs text-subtle">{label}</p><p className="mt-1 break-words text-xs font-medium">{value}</p></div>; }
-function FirmSelect({ vehicle, value, onChange, disabled }: { disabled: boolean; vehicle: Vehicle; value: string; onChange: (firm: string) => void }) {
+/** Ruhsat sahibi: listeden seçilir ya da yazılır (Enter ya da alandan çıkınca kaydedilir). */
+function FirmSelect({ vehicle, value, options, onChange, disabled }: { disabled: boolean; vehicle: Vehicle; value: string; options: string[]; onChange: (firm: string) => void }) {
   const id = `firm-${vehicle.id}`;
+  const [draft, setDraft] = useState(value);
+  const commit = () => { const next = draft.trim(); if (next !== value) onChange(next); };
   return <div className="col-span-2 min-w-0 sm:col-span-1">
     <label htmlFor={id} className="text-xs text-subtle">Firma</label>
-    <select disabled={disabled} id={id} value={value} onChange={e => onChange(e.target.value)} className={cn("mt-1 h-8 w-full max-w-md rounded-md border px-2 text-xs font-medium", value ? "border-input bg-background" : "border-warning-border bg-warning-muted text-warning")}>
-      <option value="">{value ? "Firmayı kaldır" : "Firma seç…"}</option>
-      {GROUP_FIRMS.map(firm => <option key={firm} value={firm}>{firm}</option>)}
-    </select>
+    <input disabled={disabled} id={id} list={`${id}-options`} value={draft} placeholder="Firma seç ya da yaz…" onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} className={cn("mt-1 h-8 w-full max-w-md rounded-md border px-2 text-xs font-medium", value ? "border-input bg-background" : "border-warning-border bg-warning-muted text-warning")} />
+    <datalist id={`${id}-options`}>{options.map(firm => <option key={firm} value={firm} />)}</datalist>
   </div>;
 }
 function RecordPanel({ kind, plate, entry, onClose, onSave, busy }: { kind: Kind; plate: string; entry: Entry | null; onClose: () => void; busy: boolean; onSave: (values: Record<string, string>) => Promise<void> }) {

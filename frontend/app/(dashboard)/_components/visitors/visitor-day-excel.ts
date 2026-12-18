@@ -246,7 +246,7 @@ function writeHeader(sheet: Worksheet, workbook: Workbook, data: VisitorDayData,
 
     if (logo) {
         const imageId = workbook.addImage({ base64: logo, extension: "png" });
-        sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: { width: 76, height: 48 } });
+        sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: { width: 96, height: 38 } });
     }
 }
 
@@ -365,7 +365,7 @@ function nowText() {
 /** Beyaz logo (koyu başlık bandı için). Yüklenemezse logosuz devam edilir. */
 async function loadLogo(): Promise<string | null> {
     try {
-        const response = await fetch("/brand/akkas-kokpit-logo-beyaz.png");
+        const response = await fetch("/brand/koqpit-yazi.png");
         if (!response.ok) return null;
         const bytes = new Uint8Array(await response.arrayBuffer());
         let binary = "";

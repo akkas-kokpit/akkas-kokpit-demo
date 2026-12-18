@@ -68,6 +68,26 @@ vehicleRecordRouter.use((req: Request, res: Response, next: NextFunction) => {
 vehicleRecordRouter.get("/alerts", controller.alerts);
 // Yaklaşanlar sayfası: bütün araçların poliçe, vergi ve muayeneleri tek istekte
 vehicleRecordRouter.get("/upcoming", controller.upcoming);
+// Ruhsat sahibi seçenekleri: firmanın grup şirketleri ve araçlarda daha önce yazılmış
+// sahipler. "/:vehicleId" kontrolünden ÖNCE olmalı. Sorgular firma filtresinden geçer.
+vehicleRecordRouter.get("/owners", async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const [companies, vehicles] = await Promise.all([
+      prisma.groupCompany.findMany({ where: { isActive: true }, select: { name: true } }),
+      prisma.vehicle.findMany({
+        where: { registrationOwner: { not: null } },
+        select: { registrationOwner: true },
+        distinct: ["registrationOwner"],
+      }),
+    ]);
+    const names = new Set<string>();
+    for (const company of companies) names.add(company.name);
+    for (const vehicle of vehicles) if (vehicle.registrationOwner) names.add(vehicle.registrationOwner);
+    res.json({ owners: [...names].sort((a, b) => a.localeCompare(b, "tr")) });
+  } catch (error) {
+    next(error);
+  }
+});
 vehicleRecordRouter.use("/:vehicleId", controller.checkVehicle);
 vehicleRecordRouter.get("/:vehicleId", controller.identity);
 vehicleRecordRouter.patch("/:vehicleId", write, controller.updateIdentity);
