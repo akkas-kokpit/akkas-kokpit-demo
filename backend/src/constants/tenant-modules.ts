@@ -187,6 +187,11 @@ export const TENANT_MODULES = [
         name: "Proje Yönetimi",
         permissions: ["projects:view", "projects:create", "projects:report", "projects:admin"],
     },
+    {
+        code: "gorev",
+        name: "Görev Yönetimi",
+        permissions: ["tasks:view", "task-reports:view", "tasks:manage-all"],
+    },
 ] as const satisfies readonly TenantModuleDefinition[];
 
 export type TenantModuleCode = (typeof TENANT_MODULES)[number]["code"];

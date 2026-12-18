@@ -100,6 +100,13 @@ export const TENANT_RELATION_SCOPES: Readonly<
     CustomerContact: (tenantId) => ({ customer: { tenantId } }),
     CustomerCode: (tenantId) => ({ customer: { tenantId } }),
 
+    // Görev Yönetimi: görev, açan kişinin firmasına; yorum, ek, hareket ve okuma göreve bağlı
+    WorkTask: (tenantId) => ({ createdBy: { tenantId } }),
+    WorkTaskAttachment: (tenantId) => ({ task: { createdBy: { tenantId } } }),
+    WorkTaskComment: (tenantId) => ({ task: { createdBy: { tenantId } } }),
+    WorkTaskEvent: (tenantId) => ({ task: { createdBy: { tenantId } } }),
+    WorkTaskView: (tenantId) => ({ task: { createdBy: { tenantId } } }),
+
     // Araçlar: araca bağlı kayıtlar araç üzerinden, kişiye bağlı olanlar kişi üzerinden
     VehicleAssignment: (tenantId) => ({ vehicle: { tenantId } }),
     VehicleAssignmentPassenger: (tenantId) => ({ assignment: { vehicle: { tenantId } } }),
