@@ -34,7 +34,7 @@ function contentHash(text: DisclosureText): string {
  * 3. Veri sorumlusu bilgileri girilmişse: Koqpit şablon metni
  * 4. Hiçbiri yoksa null: pencere açılmaz
  */
-async function activeDisclosure(tenantId: number): Promise<DisclosureText | null> {
+export async function activeDisclosure(tenantId: number): Promise<DisclosureText | null> {
     const own = await prisma.tenantDisclosure.findFirst({
         where: { tenantId },
         orderBy: { createdAt: "desc" },

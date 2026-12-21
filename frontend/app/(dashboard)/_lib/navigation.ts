@@ -36,6 +36,7 @@ import {
   DoorOpen,
   UserCheck,
   UserCog,
+  Building2,
   Settings2,
   FolderKanban,
   ListTodo,
@@ -49,7 +50,6 @@ import {
   type LucideIcon,
   Gauge,
   HardHat,
-  Building2,
 } from "lucide-react";
 
 /**
@@ -81,6 +81,7 @@ export const PERMISSION_GROUPS = [
   "Bilgi Merkezi",
   "KPI ve Performans",
   "Yönetim",
+  "Koqpit Firma Yönetimi",
 ] as const;
 
 export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
@@ -806,6 +807,20 @@ export const navigationItems = [
     permissionLabel: "Aydınlatma metni okuma kayıtlarını görüntüle",
     permissionGroup: "Yönetim",
     group: "account",
+  },
+
+  /* ---------- Koqpit Yönetimi (yalnız firmaları yöneten firmada, Akkaş) ---------- */
+  {
+    // Firma açma, modüller, logo, KVKK, mail ayarı. Yetki "platform" modülüne bağlı;
+    // o modül yalnız Akkaş'ta açık, başka firmada görünmez.
+    label: "Firmalar",
+    href: "/firmalar",
+    icon: Building2,
+    permission: "tenants:manage",
+    permissionLabel: "Koqpit'i kullanan firmaları yönet (firma açma, modüller, ayarlar)",
+    permissionGroup: "Koqpit Firma Yönetimi",
+    group: "account",
+    newUntil: "2027-01-15",
   },
 ] satisfies Array<{
   label: string;

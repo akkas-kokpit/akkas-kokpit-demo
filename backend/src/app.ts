@@ -44,6 +44,7 @@ import { pushRouter } from "./routes/push.routes.js";
 import { signatureSettingsRouter } from "./routes/signature-settings.routes.js";
 import { tenantLogoRouter } from "./routes/tenant-logo.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
+import { platformRouter } from "./routes/platform.routes.js";
 
 export const app = express();
 
@@ -91,6 +92,7 @@ app.use("/api/sales-visits", salesVisitRouter);
 
 // İSG: uzman firmaları ve ziyaret takvimi
 app.use("/api/isg", isgRouter);
+app.use("/api/platform", platformRouter);
 
 // Teklifler
 app.use("/api/offers", offerRouter);

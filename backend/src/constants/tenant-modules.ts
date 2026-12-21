@@ -27,6 +27,11 @@ type TenantModuleDefinition = {
     /** Ekranda görünen ad */
     name: string;
     permissions: readonly Permission[];
+    /**
+     * Satılmayan modül: Koqpit'in kendi Firma yönetimi ve yalnız Akkaş'a özel
+     * Tahsilat. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
+     */
+    internal?: boolean;
 };
 
 export const TENANT_MODULES = [
@@ -156,8 +161,11 @@ export const TENANT_MODULES = [
         ],
     },
     {
+        // Yalnız Akkaş (karar 18.12): başka firmaya açılmaz, firma formunda seçenek değil.
+        // Firmaya ayrılmadığı için açılırsa Akkaş'ın verisi görünür.
         code: "tahsilat",
         name: "Tahsilat Yönetimi",
+        internal: true,
         permissions: [
             "receivables:view",
             "receivables:view-all",
@@ -197,6 +205,12 @@ export const TENANT_MODULES = [
         name: "İSG Ziyaret Takvimi",
         permissions: ["isg:view-all", "isg-firms:manage", "isg-calendar:manage"],
     },
+    {
+        code: "platform",
+        name: "Koqpit Firma Yönetimi",
+        permissions: ["tenants:manage"],
+        internal: true,
+    },
 ] as const satisfies readonly TenantModuleDefinition[];
 
 export type TenantModuleCode = (typeof TENANT_MODULES)[number]["code"];
@@ -206,6 +220,18 @@ export const TENANT_MODULE_CODES: readonly TenantModuleCode[] =
 
 export function isTenantModuleCode(value: string): value is TenantModuleCode {
     return (TENANT_MODULE_CODES as readonly string[]).includes(value);
+}
+
+/** Firmalara satılan modüller (Koqpit'in kendi modülü hariç): firma formundaki seçenekler */
+export const SELLABLE_TENANT_MODULES = TENANT_MODULES.filter(
+    (module) => !("internal" in module && module.internal),
+);
+
+export const SELLABLE_TENANT_MODULE_CODES: readonly TenantModuleCode[] =
+    SELLABLE_TENANT_MODULES.map((module) => module.code);
+
+export function isSellableTenantModuleCode(value: string): value is TenantModuleCode {
+    return (SELLABLE_TENANT_MODULE_CODES as readonly string[]).includes(value);
 }
 
 /** Açık modül kodlarına göre izin verilen yetkiler: çekirdek + açık modüller */

@@ -6,16 +6,16 @@ import { tenantLogoSrc } from "@/lib/tenant-logo";
 import { cn } from "@/lib/utils";
 
 /**
- * Logodaki "koqpit" yazısı (resim). Menüde 48 piksel genişlikte durur; büyük
- * resmi tarayıcı küçültünce bulanık görünüyordu, o yüzden ekranın keskinliğine
- * göre önceden küçültülmüş hâli (48 / 96 / 144 piksel) seçilir.
+ * Logodaki "koqpit" yazısı (resim). Menüde 58 piksel genişlikte, firma
+ * logosuyla aynı boyda durur. Bulanık görünmesin diye ekranın keskinliğine göre
+ * önceden küçültülmüş hâli (96 / 144 piksel) seçilir.
  */
 function KoqpitWord({ className }: { className?: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src="/brand/koqpit-yazi-96.png"
-      srcSet="/brand/koqpit-yazi-48.png 1x, /brand/koqpit-yazi-96.png 2x, /brand/koqpit-yazi-144.png 3x"
+      srcSet="/brand/koqpit-yazi-96.png 1x, /brand/koqpit-yazi-144.png 2x"
       alt="koqpit"
       className={cn("h-auto", className)}
     />
@@ -43,17 +43,17 @@ export function BrandMark({
   }
 
   if (logoSrc) {
-    // Logo zeminsiz, doğrudan menünün üstünde durur. Koyu menüde okunsun diye
-    // firmalardan açık renkli (beyaz yazılı) logo istenir.
+    // Logo zeminsiz, doğrudan menünün üstünde durur (Firmalar > Logo'da koyu
+    // zemine göre hazırlanır). Altındaki koqpit yazısıyla aşağı yukarı aynı boyda.
     return (
-      <div title={tenantName} className="flex max-w-full flex-col items-center gap-1.5">
+      <div title={tenantName} className="flex max-w-full flex-col items-center gap-1">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={logoSrc}
           alt={tenantName}
-          className={cn("w-auto object-contain", compact ? "max-h-7 max-w-28" : "max-h-9 max-w-40")}
+          className="max-h-6 max-w-24 w-auto object-contain"
         />
-        {!compact && <KoqpitWord className="w-12 opacity-80" />}
+        {!compact && <KoqpitWord className="w-[58px]" />}
       </div>
     );
   }
@@ -63,7 +63,7 @@ export function BrandMark({
       <span className="line-clamp-2 text-sm leading-tight font-semibold break-words text-sidebar-foreground">
         {tenantName}
       </span>
-      <KoqpitWord className="mt-1 w-12" />
+      <KoqpitWord className="mt-1 w-[58px]" />
     </div>
   );
 }

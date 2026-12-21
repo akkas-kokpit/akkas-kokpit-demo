@@ -19,6 +19,15 @@ export function runWithTenant<T>(tenantId: number, action: () => T): T {
     return storage.run({ tenantId }, action);
 }
 
+/**
+ * Verilen işi firma bağlamı olmadan çalıştırır (filtre uygulanmaz). Yalnız
+ * Koqpit'in kendi firma yönetimi (platform) işleri için: başka bir firmaya
+ * kayıt açar ya da bütün firmaları listeler.
+ */
+export function runWithoutTenant<T>(action: () => T): T {
+    return storage.exit(action);
+}
+
 /** O anki isteğin firması; firma bağlamı yoksa undefined */
 export function currentTenantId(): number | undefined {
     return storage.getStore()?.tenantId;

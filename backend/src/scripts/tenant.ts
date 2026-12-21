@@ -40,22 +40,17 @@ import { prisma } from "../config/env.js";
 import { DISCLOSURE } from "../content/disclosure.js";
 import { buildTemplateDisclosure } from "../content/disclosure-template.js";
 import {
-    isTenantModuleCode,
+    isSellableTenantModuleCode,
+    SELLABLE_TENANT_MODULE_CODES,
+    SELLABLE_TENANT_MODULES,
     TENANT_MODULE_CODES,
-    TENANT_MODULES,
     type TenantModuleCode,
 } from "../constants/tenant-modules.js";
+import { createTenant, removeTenantLogo, setTenantLogo } from "../services/platform-tenant.service.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
 import { ALLOWED_SMTP_PORTS, createMailTransport } from "../utils/mailer.js";
-import { detectSignatureImageType, readSignatureImageSize } from "../utils/signature-storage.js";
-import {
-    deleteTenantLogo,
-    saveTenantLogo,
-    TENANT_LOGO_MAX_SIZE,
-} from "../utils/tenant-logo-storage.js";
 import { createDefaultLists, type DefaultListCounts } from "../utils/tenant-defaults.js";
 import {
-    createDefaultRoles,
     grantAllPermissionsToAdmin,
     TEMPLATE_TENANT_ID,
 } from "../utils/tenant-roles.js";
@@ -101,17 +96,18 @@ function parseSlug(raw: string | undefined): string {
 function parseModules(raw: string | undefined): TenantModuleCode[] {
     const value = raw?.trim().toLowerCase();
     if (!value) throw new Error(USAGE);
-    if (value === "hepsi") return [...TENANT_MODULE_CODES];
+    // "hepsi": satılan modüllerin hepsi (Koqpit'in kendi Firma yönetimi modülü hariç)
+    if (value === "hepsi") return [...SELLABLE_TENANT_MODULE_CODES];
     if (value === "hicbiri") return [];
 
     const codes = [...new Set(value.split(",").map((code) => code.trim()).filter(Boolean))];
-    const unknown = codes.filter((code) => !isTenantModuleCode(code));
+    const unknown = codes.filter((code) => !isSellableTenantModuleCode(code));
     if (unknown.length > 0) {
         throw new Error(
-            `Bilinmeyen modül: ${unknown.join(", ")}\nGeçerli modüller: ${TENANT_MODULE_CODES.join(", ")}`,
+            `Bilinmeyen modül: ${unknown.join(", ")}\nGeçerli modüller: ${SELLABLE_TENANT_MODULE_CODES.join(", ")}`,
         );
     }
-    return codes.filter(isTenantModuleCode);
+    return codes.filter(isSellableTenantModuleCode);
 }
 
 async function findTenant(slug: string) {
@@ -152,7 +148,7 @@ async function list() {
 }
 
 function listModules() {
-    for (const module of TENANT_MODULES) {
+    for (const module of SELLABLE_TENANT_MODULES) {
         console.log(`${module.code.padEnd(18)} ${module.name}`);
     }
 }
@@ -163,24 +159,8 @@ async function create(args: string[]) {
     if (!name) throw new Error(USAGE);
     const modules = parseModules(args[2]);
 
-    if (await prisma.tenant.findUnique({ where: { slug } })) {
-        throw new Error(`"${slug}" kısa adlı bir firma zaten var.`);
-    }
-
-    const tenant = await prisma.tenant.create({
-        data: {
-            slug,
-            name,
-            modules: { create: modules.map((moduleCode) => ({ moduleCode })) },
-            pdksQrInCode: newQrCode(slug, "giris"),
-            pdksQrOutCode: newQrCode(slug, "cikis"),
-        },
-    });
-
-    // Başlangıç rolleri: Admin (bütün yetkiler) ve Çalışan (yetkileri Admin seçer)
-    const roleCount = await createDefaultRoles(tenant.id);
-    // Başlangıç listeleri: ziyaret amaçları, kargo firmaları, paket türleri, demirbaş kategorileri
-    const lists = await createDefaultLists(tenant.id);
+    // Firmalar ekranıyla aynı işlem (services/platform-tenant.service.ts)
+    const { tenant, roleCount, lists } = await createTenant({ slug, name, modules });
 
     console.log(`Firma oluşturuldu: #${tenant.id} ${tenant.slug} · ${tenant.name}`);
     console.log(`Roller: ${roleCount} rol oluşturuldu (Admin ve Çalışan; Çalışan'ın yetkilerini firmanın Admin'i seçer)`);
@@ -227,13 +207,15 @@ async function setModules(args: string[]) {
     const tenant = await findTenant(slug);
     const before = tenant.modules.map((item) => item.moduleCode);
 
+    // Koqpit'in kendi modülü (Firma yönetimi) bu komutla açılıp kapanmaz
+    const keep = [...modules, ...TENANT_MODULE_CODES.filter((code) => !isSellableTenantModuleCode(code))];
     const added = modules.filter((code) => !before.includes(code));
-    const removed = before.filter((code) => !(modules as string[]).includes(code));
+    const removed = before.filter((code) => !(keep as string[]).includes(code));
 
     // Tek işlem: ya hepsi olur ya hiçbiri
     await prisma.$transaction([
         prisma.tenantModule.deleteMany({
-            where: { tenantId: tenant.id, moduleCode: { notIn: modules } },
+            where: { tenantId: tenant.id, moduleCode: { notIn: keep } },
         }),
         prisma.tenantModule.createMany({
             data: added.map((moduleCode) => ({ tenantId: tenant.id, moduleCode })),
@@ -572,30 +554,17 @@ async function setKvkkText(args: string[]) {
     console.log(`  ${body.length} karakter. Çalışanlar bir sonraki girişte yeni metni okuyacak.`);
 }
 
-/** Firma logosunu yükler (eskisinin yerine geçer) */
+/** Firma logosunu yükler (eskisinin yerine geçer). Firmalar ekranıyla aynı kontroller. */
 async function setLogo(args: string[]) {
     const slug = parseSlug(args[0]);
     const file = args[1];
     if (!file || file.startsWith("--")) throw new Error(USAGE);
     const tenant = await findTenant(slug);
 
-    const buffer = await readFile(file);
-    if (buffer.length > TENANT_LOGO_MAX_SIZE) {
-        throw new Error("Logo en fazla 1 MB olabilir. Daha küçük bir dosya isteyin ya da küçültün.");
-    }
-    const ext = detectSignatureImageType(buffer);
-    if (!ext) throw new Error("Logo PNG ya da JPG olmalı (SVG, PDF kabul edilmez).");
-    const size = readSignatureImageSize(buffer, ext);
-    if (size && (size.width < 120 || size.height < 40)) {
-        throw new Error(`Logo çok küçük (${size.width}×${size.height}). En az 120×40 piksel olmalı.`);
-    }
+    const { width, height, type } = await setTenantLogo(tenant.id, await readFile(file));
 
-    const storedName = await saveTenantLogo(buffer, ext);
-    await prisma.tenant.update({ where: { id: tenant.id }, data: { logoFile: storedName } });
-    await deleteTenantLogo(tenant.logoFile);
-
-    console.log(`${tenant.name} logosu yüklendi${size ? ` (${size.width}×${size.height}, ${ext.toUpperCase()})` : ""}.`);
-    if (ext === "jpg") console.log("  Not: JPG'de zemin beyaz kalır; saydam zeminli PNG daha iyi görünür.");
+    console.log(`${tenant.name} logosu yüklendi${width ? ` (${width}×${height}, ${type.toUpperCase()})` : ""}.`);
+    if (type === "jpg") console.log("  Not: JPG'de zemin beyaz kalır; saydam zeminli PNG daha iyi görünür.");
     console.log("  Kullanıcılar sayfayı yenileyince menüde görünür.");
 }
 
@@ -605,8 +574,7 @@ async function removeLogo(args: string[]) {
         console.log(`${tenant.name} için yüklü logo yok.`);
         return;
     }
-    await prisma.tenant.update({ where: { id: tenant.id }, data: { logoFile: null } });
-    await deleteTenantLogo(tenant.logoFile);
+    await removeTenantLogo(tenant.id);
     console.log(`${tenant.name} logosu kaldırıldı; menüde yine firma adı yazacak.`);
 }
 

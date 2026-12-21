@@ -289,7 +289,7 @@ function Inline({ text }: { text: string }) {
 }
 
 /** Sade biçim: "## " alt başlık, "- " madde, boş satır paragraf, **kalın** */
-function DisclosureBody({ text }: { text: string }) {
+export function DisclosureBody({ text }: { text: string }) {
     const blocks = text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
     return (
         <div className="flex flex-col gap-3">
