@@ -180,9 +180,9 @@ export type ReceivableRow = {
   /** Firma bazında ödeme geçmişi; borcu yoksa boş */
   payment: PaymentHistory | null;
   customerId: number | null;
-  /** Kokpit'teki firma adı; eşleşmediyse boş */
+  /** Koqpit'teki firma adı; eşleşmediyse boş */
   customerName: string | null;
-  /** Kokpit firma kaydındaki grup şirketleri (Cari Aktarımı); eşleşmediyse boş */
+  /** Koqpit firma kaydındaki grup şirketleri (Cari Aktarımı); eşleşmediyse boş */
   customerUnits: string[];
   /** Yüklemeler arasında aynı firma + birim */
   firmKey: string;
@@ -223,7 +223,7 @@ export type ReceivableRow = {
   assignee?: RowAssignee | null;
   /** İletişim kişileri (öncelikli önce) */
   contacts?: RowContact[];
-  /** Kokpit'te taşınan Tahsilat Takibi (DİA'daki değer dia.collector'da) */
+  /** Koqpit'te taşınan Tahsilat Takibi (DİA'daki değer dia.collector'da) */
   movedCollector?: string | null;
   /** Firmaya yazılan son not ve toplam not sayısı */
   lastNote?: { text: string; at: string; user: string | null; count: number } | null;
@@ -259,7 +259,7 @@ export type ReceivableList = {
   /** Sunucudaki bugün (YYYY-MM-DD, İstanbul) */
   today: string;
   kapso: KapsoStatus;
-  /** Kokpit'teki grup şirketleri (AKER, OSGB…): dosyada sütun olmasa da seçicide çıkar */
+  /** Koqpit'teki grup şirketleri (AKER, OSGB…): dosyada sütun olmasa da seçicide çıkar */
   groupCompanies: string[];
   /** Grup şirketi → bakiyelerin en son okunduğu an (ISO); "" = grup şirketi belirtilmemiş */
   unitDates: Record<string, string>;
@@ -470,7 +470,7 @@ export type ReceivableFirmDetail = {
   settings: RuleSettings;
   /** WhatsApp numarası (90XXXXXXXXXX) */
   mobile: string | null;
-  /** Numara Kokpit'ten girildi (Excel'dekinin yerine geçer) */
+  /** Numara Koqpit'ten girildi (Excel'dekinin yerine geçer) */
   mobileOverride: boolean;
   /** İletişim kişileri; öncelikli olanın numarasına mesaj gider */
   contacts?: FirmContact[];
@@ -485,7 +485,7 @@ export type ReceivableFirmDetail = {
   /** DİA'daki diğer sütunlar, grup şirketi başına */
   dia?: { unit: string | null; info: DiaInfo }[];
   reminders: ReceivableReminder[];
-  /** Kokpit'ten serbest cevap yazılabilecek son an; kapalıysa boş */
+  /** Koqpit'ten serbest cevap yazılabilecek son an; kapalıysa boş */
   replyWindowUntil: string | null;
   messages: {
     id: number;
@@ -493,10 +493,10 @@ export type ReceivableFirmDetail = {
     templateName: string;
     /** Kapso'dan elle yazılan mesajda boş */
     balance: number | null;
-    /** Elle yazılan cevap (Kapso'dan ya da Kokpit'ten; Kokpit'tense sentBy dolu) */
+    /** Elle yazılan cevap (Kapso'dan ya da Koqpit'ten; Koqpit'tense sentBy dolu) */
     manual: boolean;
     text: string | null;
-    /** Kokpit'ten gönderilen dosya; fetchSentMediaUrl ile alınır */
+    /** Koqpit'ten gönderilen dosya; fetchSentMediaUrl ile alınır */
     media?: { type: "image" | "document"; mime: string | null; name: string | null } | null;
     status: OutboundStatus;
     error: string | null;
@@ -505,6 +505,9 @@ export type ReceivableFirmDetail = {
     readAt: string | null;
     failedAt: string | null;
     sentBy: string | null;
+    wamid?: string | null;
+    /** Alıntıyla yanıt: yanıtlanan mesajın wamid'i (özeti quotes'ta) */
+    replyTo?: string | null;
   }[];
   replies: {
     id: number;
@@ -521,9 +524,16 @@ export type ReceivableFirmDetail = {
     seenBy?: { name: string; at: string }[];
     /** Aynı numaradan gelip başka bir firmaya bağlanan cevap */
     otherFirm?: string | null;
+    /** Emoji tepkisi (👍): cevap değil */
+    reaction?: string | null;
+    wamid?: string;
+    /** Müşteri bir mesajı alıntılayarak yazdıysa o mesajın wamid'i (özeti quotes'ta) */
+    replyTo?: string | null;
   }[];
   /** Aynı cep numarasını kullanan diğer firmalar */
   sharedWith?: string[];
+  /** Alıntılanan mesajların özeti: wamid → kimden + metin */
+  quotes?: Record<string, { from: "us" | "customer"; text: string }>;
   logs: { id: number; text: string; createdAt: string; user: string | null }[];
 };
 
@@ -557,7 +567,7 @@ export function fetchReplyMediaUrl(replyId: number) {
   return fetchMediaUrl(`/receivables/replies/${replyId}/media`);
 }
 
-/** Kokpit'ten gönderilen dosyanın kopyası */
+/** Koqpit'ten gönderilen dosyanın kopyası */
 export function fetchSentMediaUrl(messageId: number) {
   return fetchMediaUrl(`/receivables/messages/${messageId}/media`);
 }
@@ -657,7 +667,7 @@ export function setFirmAssignee(firmRef: string, userId: number | null) {
   );
 }
 
-/** Firmanın geçerli Tahsilat Takibi değeri: Kokpit'te taşındıysa yeni değer, yoksa DİA'daki ("" = boş) */
+/** Firmanın geçerli Tahsilat Takibi değeri: Koqpit'te taşındıysa yeni değer, yoksa DİA'daki ("" = boş) */
 export const collectorOf = (r: { dia?: DiaInfo | null; movedCollector?: string | null }) =>
   (r.movedCollector ?? r.dia?.collector ?? "").trim();
 
@@ -762,14 +772,43 @@ export function resolveMissingBalance(firmRef: string, action: "confirm" | "clos
 }
 
 /** WhatsApp ile dosya gönder (24 saat içinde); caption: dosyanın altındaki yazı */
-export function sendReceivableMedia(firmRef: string, file: File, caption: string) {
+export function sendReceivableMedia(firmRef: string, file: File, caption: string, replyTo?: string | null) {
   const form = new FormData();
   form.append("firmRef", firmRef);
   form.append("caption", caption);
+  if (replyTo) form.append("replyTo", replyTo);
   form.append("file", file);
   return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply-media", { method: "POST", body: form }).then(
     (d) => d.firm,
   );
+}
+
+/* ---------- WhatsApp gelen kutusu ---------- */
+
+export type InboxItem = {
+  firmRef: string;
+  title: string;
+  phone: string;
+  /** Son hareket: gelen cevap ya da bizden giden */
+  last: { dir: "in" | "out"; text: string; at: string; status: string | null };
+  /** İşlenmemiş cevap sayısı */
+  pending: number;
+  /** Bekleyen cevabı kimse açmadı */
+  unseen: boolean;
+  seenBy: { name: string; at: string }[];
+  /** Serbest cevap yazılabilecek son an */
+  windowUntil: string | null;
+};
+
+/** Son 60 günde cevap yazan firmaların sohbetleri, son hareket üstte */
+export function fetchReceivableInbox() {
+  return apiFetch<{ items: InboxItem[] }>("/receivables/inbox").then((d) => d.items);
+}
+
+/** Canlı güncelleme damgası (bkz. live.ts) */
+export type InboxStamp = { reply: number; work: string; chat: string };
+export function fetchInboxStamp() {
+  return apiFetch<InboxStamp>("/receivables/inbox/stamp");
 }
 
 /** Firma penceresinde WhatsApp sohbeti açıldı: bekleyen cevapları ben gördüm */
@@ -777,8 +816,8 @@ export function markReceivableRepliesSeen(firmRef: string) {
   return apiFetch<{ count: number }>("/receivables/firm/replies-seen", json("POST", { firmRef })).then((d) => d.count);
 }
 
-export function sendReceivableReply(firmRef: string, text: string) {
-  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text })).then(
+export function sendReceivableReply(firmRef: string, text: string, replyTo?: string | null) {
+  return apiFetch<{ firm: ReceivableFirmDetail }>("/receivables/firm/reply", json("POST", { firmRef, text, replyTo })).then(
     (d) => d.firm,
   );
 }
@@ -903,7 +942,7 @@ export type MovementPreview = {
   rows: number;
   firms: number;
   matchedFirms: number;
-  /** Kokpit firması ya da bakiye listesindeki firmayla eşleşen */
+  /** Koqpit firması ya da bakiye listesindeki firmayla eşleşen */
   linkedFirms: number;
   totalPaid: number;
   totalInvoiced: number;

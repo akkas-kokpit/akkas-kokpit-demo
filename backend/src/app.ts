@@ -45,6 +45,8 @@ import { signatureSettingsRouter } from "./routes/signature-settings.routes.js";
 import { tenantLogoRouter } from "./routes/tenant-logo.routes.js";
 import { isgRouter } from "./routes/isg.routes.js";
 import { platformRouter } from "./routes/platform.routes.js";
+import { payrollRouter } from "./routes/payroll.routes.js";
+import { isgTrackingRouter } from "./routes/isg-tracking.routes.js";
 
 export const app = express();
 
@@ -94,6 +96,9 @@ app.use("/api/sales-visits", salesVisitRouter);
 app.use("/api/isg", isgRouter);
 app.use("/api/platform", platformRouter);
 
+// İSG Takip (personel eğitimleri, makineler, bakım ve kalibrasyon)
+app.use("/api/isg-tracking", isgTrackingRouter);
+
 // Teklifler
 app.use("/api/offers", offerRouter);
 
@@ -140,6 +145,9 @@ app.use("/api/chat", chatRouter);
 // Mail imzası ayarları (firma başına)
 app.use("/api/signature-settings", signatureSettingsRouter);
 app.use("/api/tenant-logos", tenantLogoRouter);
+
+// Bordro hesaplama
+app.use("/api/payroll", payrollRouter);
 
 // Hata yönetimi her zaman en sonda
 app.use(errorHandler);

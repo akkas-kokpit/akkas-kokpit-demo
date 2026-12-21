@@ -45,16 +45,51 @@ const ASSET_CATEGORIES = [
     "Kulaklık",
 ];
 
+/** Bordro ek ödeme / kesinti fiş türleri (DİA kodlarıyla); firma ekrandan değiştirir */
+const PAYROLL_ADJUSTMENT_TYPES: { category: string; code: string; name: string; isNet: boolean }[] = [
+    { category: "EARNING", code: "01", name: "Prim", isNet: false },
+    { category: "EARNING", code: "02", name: "İkramiye", isNet: false },
+    { category: "EARNING", code: "03", name: "Satış Primi", isNet: false },
+    { category: "EARNING", code: "04", name: "Fazla Mesai Farkı", isNet: false },
+    { category: "EARNING", code: "05", name: "Kasa Tazminatı", isNet: false },
+    { category: "EARNING", code: "06", name: "Bayram Harçlığı", isNet: true },
+    { category: "DEDUCTION", code: "51", name: "Avans", isNet: true },
+    { category: "DEDUCTION", code: "52", name: "İcra", isNet: true },
+    { category: "DEDUCTION", code: "53", name: "Nafaka", isNet: true },
+    { category: "DEDUCTION", code: "54", name: "Sendika Aidatı", isNet: true },
+    { category: "DEDUCTION", code: "55", name: "Özel Sağlık Sigortası", isNet: true },
+    { category: "DEDUCTION", code: "56", name: "Ücretsiz İzin Kesintisi", isNet: false },
+    { category: "AID", code: "71", name: "Yemek Yardımı", isNet: true },
+    { category: "AID", code: "72", name: "Yol Yardımı", isNet: true },
+    { category: "AID", code: "73", name: "Çocuk Yardımı", isNet: true },
+    { category: "AID", code: "74", name: "Aile Yardımı", isNet: true },
+];
+
+/** İSG Takip eğitim türleri; süre (ay) boşsa süresiz */
+const ISG_TRAINING_TYPES: { name: string; validityMonths: number | null }[] = [
+    { name: "Temel İSG Eğitimi", validityMonths: 12 },
+    { name: "İlk Yardım Eğitimi", validityMonths: 36 },
+    { name: "Yangın ve Acil Durum Eğitimi", validityMonths: 12 },
+    { name: "Yüksekte Çalışma Eğitimi", validityMonths: 12 },
+    { name: "Kapalı Alanda Çalışma Eğitimi", validityMonths: 12 },
+    { name: "Forklift Operatörlüğü", validityMonths: null },
+    { name: "İş Ekipmanları Kullanım Eğitimi", validityMonths: null },
+    { name: "Kişisel Koruyucu Donanım Eğitimi", validityMonths: null },
+];
+
 export type DefaultListCounts = {
     visitPurposes: number;
     shipmentCarriers: number;
     packageTypes: number;
     assetCategories: number;
+    payrollAdjustmentTypes: number;
+    isgTrainingTypes: number;
 };
 
 /** Firmaya başlangıç listelerini ekler; eklenen kayıt sayılarını döner */
 export async function createDefaultLists(tenantId: number): Promise<DefaultListCounts> {
-    const [visitPurposes, shipmentCarriers, packageTypes, assetCategories] = await prisma.$transaction([
+    const [visitPurposes, shipmentCarriers, packageTypes, assetCategories, payrollAdjustmentTypes, isgTrainingTypes] =
+        await prisma.$transaction([
         prisma.visitPurpose.createMany({
             data: VISIT_PURPOSES.map((name, sortOrder) => ({ tenantId, name, sortOrder })),
             skipDuplicates: true,
@@ -71,6 +106,14 @@ export async function createDefaultLists(tenantId: number): Promise<DefaultListC
             data: ASSET_CATEGORIES.map((name) => ({ tenantId, name })),
             skipDuplicates: true,
         }),
+        prisma.payrollAdjustmentType.createMany({
+            data: PAYROLL_ADJUSTMENT_TYPES.map((type) => ({ tenantId, ...type })),
+            skipDuplicates: true,
+        }),
+        prisma.isgTrainingType.createMany({
+            data: ISG_TRAINING_TYPES.map((type, index) => ({ tenantId, ...type, sortOrder: index + 1 })),
+            skipDuplicates: true,
+        }),
     ]);
 
     return {
@@ -78,5 +121,7 @@ export async function createDefaultLists(tenantId: number): Promise<DefaultListC
         shipmentCarriers: shipmentCarriers.count,
         packageTypes: packageTypes.count,
         assetCategories: assetCategories.count,
+        payrollAdjustmentTypes: payrollAdjustmentTypes.count,
+        isgTrainingTypes: isgTrainingTypes.count,
     };
 }

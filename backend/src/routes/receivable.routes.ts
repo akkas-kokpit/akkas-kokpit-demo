@@ -22,6 +22,8 @@ import {
   addReminder,
   cancelReminder,
   getFirmDetail,
+  inboxConversations,
+  inboxStamp,
   markRepliesSeen,
   getRuleSettings,
   recordCallOutcome,
@@ -99,9 +101,9 @@ import { HTTP_STATUS } from "../utils/http-status.js";
  *   POST /api/receivables/messages/send { firmRefs } -> Kapso ile şablon gönder
  *   GET  /api/receivables/replies/:id/media          -> cevaptaki görsel / belge (Kapso'dan, sunucu üzerinden)
  *   POST /api/receivables/replies/:id/handle         -> cevap Kapso'dan yanıtlandı, "işlendi"
- *   POST /api/receivables/firm/reply { firmRef, text } -> Kokpit'ten serbest cevap (24 saat içinde)
+ *   POST /api/receivables/firm/reply { firmRef, text } -> Koqpit'ten serbest cevap (24 saat içinde)
  *   POST /api/receivables/firm/reply-media (multipart firmRef, caption?, file) -> dosya (24 saat içinde)
- *   GET  /api/receivables/messages/:id/media        -> Kokpit'ten gönderilen dosyanın kopyası
+ *   GET  /api/receivables/messages/:id/media        -> Koqpit'ten gönderilen dosyanın kopyası
  *   POST /api/receivables/messages/jobs { firmRefs, units? } -> toplu gönderim arka planda (iş)
  *   GET  /api/receivables/messages/jobs/current · POST /messages/jobs/:id/stop
  *   GET  /api/receivables/replies/pending-count -> menü/bildirim: bekleyen WhatsApp cevabı (numara) sayısı
@@ -250,7 +252,7 @@ receivableRouter.get("/", requirePermission("receivables:view"), async (req, res
             },
         assignee: assignees.get(r.firmRef) ?? null,
         contacts: contacts.get(r.firmRef) ?? [],
-        /** Kokpit'te taşındıysa yeni Tahsilat Takibi (DİA'daki değer dia.collector'da kalır) */
+        /** Koqpit'te taşındıysa yeni Tahsilat Takibi (DİA'daki değer dia.collector'da kalır) */
         movedCollector: label(moved.get(r.firmRef)) ?? null,
         /** Son not (ve not sayısı) */
         lastNote: notes.get(r.firmRef) ?? null,
@@ -577,6 +579,26 @@ receivableRouter.put("/rules", requirePermission("receivables:manage"), async (r
 
 /* ---------- WhatsApp (Kapso) ---------- */
 
+/* WhatsApp gelen kutusu: son 60 günde cevap yazan firmaların sohbetleri (son hareket üstte) */
+receivableRouter.get("/inbox", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    res.status(200).json({ items: await inboxConversations(prisma, allowed) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* Canlı güncelleme: ekran 5 sn'de bir sorar; damga değiştiyse yeniden yükler */
+receivableRouter.get("/inbox/stamp", requirePermission("receivables:send"), async (req, res, next) => {
+  try {
+    const allowed = await allowedFirmRefs(prisma, await accessOf(req));
+    res.status(200).json(await inboxStamp(prisma, allowed));
+  } catch (error) {
+    next(error);
+  }
+});
+
 /* Menü ve bildirim sayısı: işlenmemiş WhatsApp cevabı olan sohbet (numara) sayısı */
 receivableRouter.get("/replies/pending-count", requirePermission("receivables:send"), async (req, res, next) => {
   try {
@@ -803,7 +825,8 @@ receivableRouter.post("/firm/reply", requirePermission("receivables:send"), asyn
     const text = typeof req.body?.text === "string" ? req.body.text : "";
     const firmRef = firmRefParam(req.body?.firmRef);
     await checkFirm(req, firmRef);
-    await sendManualReply(prisma, firmRef, text, req.user!.id);
+    const replyTo = typeof req.body?.replyTo === "string" ? req.body.replyTo.slice(0, 200) : null;
+    await sendManualReply(prisma, firmRef, text, req.user!.id, replyTo);
     await auditReceivable(
       req,
       AuditAction.CREATE,
@@ -827,7 +850,7 @@ receivableRouter.post("/firm/replies-seen", requirePermission("receivables:view"
   }
 });
 
-/** Kokpit'ten dosya gönder (24 saat içinde): multipart { firmRef, caption?, file } */
+/** Koqpit'ten dosya gönder (24 saat içinde): multipart { firmRef, caption?, file } */
 receivableRouter.post("/firm/reply-media", requirePermission("receivables:send"), receivableMediaUpload, async (req, res, next) => {
   const file = req.file;
   try {
@@ -843,6 +866,7 @@ receivableRouter.post("/firm/reply-media", requirePermission("receivables:send")
       { path: file.path, storedName: file.filename, originalName, size: file.size },
       caption,
       req.user!.id,
+      typeof req.body?.replyTo === "string" ? req.body.replyTo.slice(0, 200) : null,
     );
     await auditReceivable(
       req,
@@ -858,7 +882,7 @@ receivableRouter.post("/firm/reply-media", requirePermission("receivables:send")
   }
 });
 
-/** Kokpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
+/** Koqpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
 receivableRouter.get("/messages/:id/media", requirePermission("receivables:send"), async (req, res, next) => {
   try {
     const id = positiveInt(req.params.id);

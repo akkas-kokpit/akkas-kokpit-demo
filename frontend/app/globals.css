@@ -51,7 +51,7 @@
 }
 
 /*
- * Kokpit teması: turkuaz tonları, butonlar ve sidebar koyu petrol.
+ * Koqpit teması: turkuaz tonları, butonlar ve sidebar koyu petrol.
  * Renkler sadece burada değişir; ekranlar bg-primary, bg-card gibi isimleri kullanır.
  *   Koyu petrol (primary): ana butonlar ("Kişi ekle", "Giriş yap", "Ata"), sidebar ile aynı renk
  *   Turkuaz (ring, accent): seçili / aktif durumlar, odak çizgisi, vurgular
@@ -399,4 +399,25 @@ input[type="time"] {
 @media (prefers-reduced-motion: reduce) {
   .nav-new-pill::after { display: none; }
   .nav-new-twinkle { animation: none; }
+}
+
+/*
+ * Bordrolama sayfaları: içerik %80 boyutta (DİA'daki gibi yoğun ekranlar).
+ * Yan paneller (<dialog>) da ölçeklendiği için ekranı yine tam kaplasınlar.
+ */
+.payroll-scale {
+  --payroll-zoom: 0.8;
+  zoom: 0.8;
+  display: flex;
+  flex-direction: column;
+}
+/* Masaüstü: sayfa en az ekran boyu (üst çubuk 81px + main boşluğu 64px), işlem çubuğu altta */
+@media (min-width: 48rem) {
+  .payroll-scale {
+    min-height: calc((100dvh - 145px) / 0.8);
+  }
+}
+.payroll-scale dialog[open] {
+  width: calc(100vw / var(--payroll-zoom)) !important;
+  height: calc(100dvh / var(--payroll-zoom)) !important;
 }

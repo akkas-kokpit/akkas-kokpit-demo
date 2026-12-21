@@ -17,7 +17,7 @@
  *   Şablonu tanımlı olmayan ya da grup şirketi belirtilmemiş borca mesaj gitmez (atlandı).
  * - "Bugün hatırlatılacak" firmalara da aynı şablonlar gider; tek seferlik
  *   hatırlatma "gönderildi" (SENT) olur.
- * - Cevaplar Kapso'nun ekranından yazılır; Kokpit yalnızca izler.
+ * - Cevaplar Kapso'nun ekranından yazılır; Koqpit yalnızca izler.
  * - Test modu: KAPSO_TEST_TO=905XXXXXXXXX doluysa bütün mesajlar (şablon ve serbest cevap)
  *   firmanın numarasına değil yalnız bu numaraya gider (MAIL_TEST_TO gibi). Bir seferde en
  *   fazla TEST_MAX_PER_SEND firma; toplu gönderim kapalı. Kayıtta gidilen numara (test) yazılır,
@@ -26,7 +26,7 @@
  * Webhook (POST /api/kapso/webhook, Kapso'da telefon numarasının webhook'u)
  * - İmza: X-Webhook-Signature = HMAC-SHA256(ham gövde, KAPSO_WEBHOOK_SECRET), hex.
  * - whatsapp.message.sent / delivered / read / failed → mesaj durumu (wamid ile).
- *   Kokpit'ten gitmemiş giden mesaj = Kapso'nun ekranından elle yazılan cevap: firmanın
+ *   Koqpit'ten gitmemiş giden mesaj = Kapso'nun ekranından elle yazılan cevap: firmanın
  *   konuşmasına eklenir (manual; kural ve 15 gün sayımına girmez) ve o firmanın
  *   bekleyen cevapları "Kapso'dan yanıtlandı" olarak işlenir.
  * - whatsapp.message.received → firmaya bağlanır (önce o numaraya giden son mesaj,
@@ -153,7 +153,7 @@ export const moneyText = (n: number) =>
 
 export const DAILY_LIMIT_REASON = "Günlük WhatsApp sınırı doldu";
 
-/** Son 24 saatte Kokpit'ten şablon giden (iletilemeyenler hariç) farklı numaralar */
+/** Son 24 saatte Koqpit'ten şablon giden (iletilemeyenler hariç) farklı numaralar */
 export async function recentTemplatePhones(db: Db) {
   const rows = await db.receivableMessage.findMany({
     where: { manual: false, status: { not: "FAILED" }, sentAt: { gte: new Date(Date.now() - 24 * 3_600_000) } },
@@ -511,7 +511,7 @@ export async function sendReceivableMessages(
 }
 
 /* =================================================================
- * Kokpit'ten serbest cevap
+ * Koqpit'ten serbest cevap
  * ================================================================= */
 
 /** WhatsApp kuralı: müşterinin son mesajından sonra 24 saat serbest metin yazılabilir */
@@ -560,7 +560,33 @@ async function freeMessageTarget(prisma: PrismaClient, firmRef: string) {
       update: {},
       select: { id: true },
     }));
-  return { firm, phone: last.phone };
+  return { firm, phone: last.phone, phones };
+}
+
+/**
+ * Alıntıyla yanıt: yanıtlanan mesaj bu sohbette mi (müşterinin cevabı ya da bizden giden)?
+ * Değilse alıntı yok sayılır.
+ */
+async function quoteTarget(prisma: PrismaClient, firmId: number, phones: string[], replyTo: string | null | undefined) {
+  const wamid = replyTo?.trim();
+  if (!wamid) return null;
+  const scope = { OR: [{ firmId }, ...(phones.length ? [{ phone: { in: phones } }] : [])] };
+  const [reply, sent] = await Promise.all([
+    prisma.receivableReply.findFirst({ where: { wamid, ...scope }, select: { id: true } }),
+    prisma.receivableMessage.findFirst({ where: { wamid, ...scope }, select: { id: true } }),
+  ]);
+  return reply || sent ? wamid : null;
+}
+
+/**
+ * Mesajı gönder; alıntı (context) yüzünden reddedilirse alıntısız bir kez daha dener
+ * (ör. test modunda alıntılanan mesaj test numarasının sohbetinde değil).
+ */
+async function postWithQuote(payload: Record<string, unknown>, replyTo: string | null) {
+  if (!replyTo) return { ...(await postKapsoMessage(payload)), quoted: false };
+  const first = await postKapsoMessage({ ...payload, context: { message_id: replyTo } });
+  if (first.wamid) return { ...first, quoted: true };
+  return { ...(await postKapsoMessage(payload)), quoted: false };
 }
 
 /** Kapso'ya mesaj gönder; wamid ya da hata */
@@ -593,7 +619,11 @@ async function recordFreeMessage(
   firmId: number,
   phone: string,
   wamid: string,
-  data: { text: string | null; media?: { type: string; mime: string; name: string; storedName: string } },
+  data: {
+    text: string | null;
+    media?: { type: string; mime: string; name: string; storedName: string };
+    replyTo?: string | null;
+  },
   userId: number,
   logText: string,
 ) {
@@ -605,6 +635,7 @@ async function recordFreeMessage(
     manual: true,
     text: data.text,
     sentById: userId,
+    replyTo: data.replyTo ?? null,
     ...(data.media
       ? {
           mediaType: data.media.type,
@@ -631,26 +662,40 @@ async function recordFreeMessage(
   });
 }
 
-export async function sendManualReply(prisma: PrismaClient, firmRef: string, rawText: string, userId: number) {
+export async function sendManualReply(
+  prisma: PrismaClient,
+  firmRef: string,
+  rawText: string,
+  userId: number,
+  replyTo?: string | null,
+) {
   const text = rawText.trim();
   if (!text) throw new AppError("Mesaj boş olamaz.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "EMPTY_TEXT" });
   if (text.length > 4000) {
     throw new AppError("Mesaj en fazla 4000 karakter olabilir.", { statusCode: HTTP_STATUS.BAD_REQUEST, code: "TEXT_TOO_LONG" });
   }
-  const { firm, phone } = await freeMessageTarget(prisma, firmRef);
-  const { wamid, error } = await postKapsoMessage({
-    to: kapsoStatus().testTo ?? phone,
-    type: "text",
-    text: { body: text },
-  });
+  const { firm, phone, phones } = await freeMessageTarget(prisma, firmRef);
+  const quote = await quoteTarget(prisma, firm.id, phones, replyTo);
+  const { wamid, error, quoted } = await postWithQuote(
+    { to: kapsoStatus().testTo ?? phone, type: "text", text: { body: text } },
+    quote,
+  );
   if (error || !wamid) {
     throw new AppError(`Mesaj gönderilemedi: ${error}`, { statusCode: 502, code: "KAPSO_SEND_FAILED" });
   }
-  await recordFreeMessage(prisma, firm.id, phone, wamid, { text }, userId, `Koqpit'ten cevap yazıldı: "${text.slice(0, 120)}"`);
+  await recordFreeMessage(
+    prisma,
+    firm.id,
+    phone,
+    wamid,
+    { text, replyTo: quoted ? quote : null },
+    userId,
+    `Koqpit'ten cevap yazıldı${quoted ? " (alıntıyla)" : ""}: "${text.slice(0, 120)}"`,
+  );
 }
 
 /**
- * Kokpit'ten dosya gönder (ekstre, dekont, görsel): 24 saat kuralı metinle aynı. Dosya önce
+ * Koqpit'ten dosya gönder (ekstre, dekont, görsel): 24 saat kuralı metinle aynı. Dosya önce
  * Kapso'ya yüklenir (POST /{phone}/media → id), sonra görsel ya da belge mesajı gider.
  * Kopyası uploads/receivables'ta kalır (sohbette tekrar açılır); gönderilemezse silinir.
  */
@@ -660,6 +705,7 @@ export async function sendManualMedia(
   file: { path: string; storedName: string; originalName: string; size: number },
   rawCaption: string,
   userId: number,
+  replyTo?: string | null,
 ) {
   const kind = receivableMediaKind(file.originalName);
   const fail = async (message: string, statusCode: number, code: string): Promise<never> => {
@@ -704,15 +750,19 @@ export async function sendManualMedia(
   }
   if (error || !mediaId) return fail(`Dosya yüklenemedi: ${error}`, 502, "KAPSO_UPLOAD_FAILED");
 
-  // 2) Görsel / belge mesajı
-  const sent = await postKapsoMessage({
-    to: kapsoStatus().testTo ?? target.phone,
-    type: kind.type,
-    [kind.type]:
-      kind.type === "document"
-        ? { id: mediaId, filename: name, ...(caption ? { caption } : {}) }
-        : { id: mediaId, ...(caption ? { caption } : {}) },
-  });
+  // 2) Görsel / belge mesajı (alıntıyla yanıt olabilir)
+  const quote = await quoteTarget(prisma, target.firm.id, target.phones, replyTo);
+  const sent = await postWithQuote(
+    {
+      to: kapsoStatus().testTo ?? target.phone,
+      type: kind.type,
+      [kind.type]:
+        kind.type === "document"
+          ? { id: mediaId, filename: name, ...(caption ? { caption } : {}) }
+          : { id: mediaId, ...(caption ? { caption } : {}) },
+    },
+    quote,
+  );
   if (sent.error || !sent.wamid) return fail(`Dosya gönderilemedi: ${sent.error}`, 502, "KAPSO_SEND_FAILED");
 
   await recordFreeMessage(
@@ -720,13 +770,17 @@ export async function sendManualMedia(
     target.firm.id,
     target.phone,
     sent.wamid,
-    { text: caption || null, media: { type: kind.type, mime: kind.mime, name, storedName: file.storedName } },
+    {
+      text: caption || null,
+      media: { type: kind.type, mime: kind.mime, name, storedName: file.storedName },
+      replyTo: sent.quoted ? quote : null,
+    },
     userId,
     `Koqpit'ten ${kind.type === "image" ? "görsel" : "dosya"} gönderildi: ${name}${caption ? ` · "${caption.slice(0, 80)}"` : ""}`,
   );
 }
 
-/** Kokpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
+/** Koqpit'ten gönderilen dosyanın kopyası (sohbette açmak için) */
 export async function sentMediaFile(db: Db, messageId: number) {
   const m = await db.receivableMessage.findUnique({
     where: { id: messageId },
@@ -800,6 +854,9 @@ type KapsoMessage = {
   audio?: KapsoMedia;
   video?: KapsoMedia;
   sticker?: KapsoMedia;
+  reaction?: { message_id?: string; emoji?: string };
+  /** Müşteri bir mesajı alıntılayarak yazdıysa */
+  context?: { id?: string; from?: string };
   kapso?: {
     direction?: "inbound" | "outbound";
     status?: string;
@@ -862,12 +919,12 @@ async function applyStatus(db: Db, event: string, msg: KapsoMessage, eventBody?:
     });
   let existing = await find();
   if (!existing) {
-    // Kokpit'in gönderdiği mesajın olayı, kaydı yazılmadan gelmiş olabilir: kısa bekle
+    // Koqpit'in gönderdiği mesajın olayı, kaydı yazılmadan gelmiş olabilir: kısa bekle
     await new Promise((r) => setTimeout(r, 3000));
     existing = await find();
   }
   if (!existing) {
-    // Kokpit'ten gitmemiş giden mesaj: Kapso'dan elle yazılan cevap
+    // Koqpit'ten gitmemiş giden mesaj: Kapso'dan elle yazılan cevap
     if (msg.kapso?.direction === "outbound" || event.endsWith(".sent")) await recordKapsoReply(db, msg, status, eventBody);
     return;
   }
@@ -966,6 +1023,16 @@ async function firmIdForPhone(db: Db, phone: string): Promise<number | null> {
   return firm.id;
 }
 
+/**
+ * Emoji tepkisi (👍 vb.): cevap sayılmaz. Kapso bazen yalnız "Reacted with 👍 to message wamid…"
+ * yazısını gönderir; emoji oradan alınır. Tepki kaldırıldıysa emoji boş gelir.
+ */
+function reactionOf(msg: KapsoMessage): { emoji: string } | null {
+  const fromText = /^Reacted with (.+?) to message\b/.exec(msg.text?.body ?? msg.kapso?.content ?? "")?.[1];
+  if (msg.type !== "reaction" && !msg.reaction && !fromText) return null;
+  return { emoji: (msg.reaction?.emoji ?? fromText ?? "").trim().slice(0, 20) };
+}
+
 async function applyInbound(db: Db, event: KapsoEvent) {
   const msg = event.message!;
   if (!msg.id) return;
@@ -973,6 +1040,30 @@ async function applyInbound(db: Db, event: KapsoEvent) {
   if (!phone) return;
   const exists = await db.receivableReply.findUnique({ where: { wamid: msg.id }, select: { id: true } });
   if (exists) return;
+
+  const receivedAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date();
+  // Tepki: kaydedilir ama işlenmiş sayılır (Cevap verdi listesine düşmez, "Cevap yazdı" çıkmaz)
+  const reaction = reactionOf(msg);
+  if (reaction) {
+    if (!reaction.emoji) return; // tepki geri alındı
+    const firmId = await firmIdForPhone(db, phone);
+    await db.receivableReply.create({
+      data: {
+        firmId,
+        phone,
+        wamid: msg.id,
+        text: reaction.emoji,
+        mediaType: "reaction",
+        conversationId: event.conversation?.id ?? null,
+        receivedAt,
+        handledAt: receivedAt,
+      },
+    });
+    if (firmId) {
+      await db.receivableFirmLog.create({ data: { firmId, text: `WhatsApp: mesaja ${reaction.emoji} ile tepki verdi` } });
+    }
+    return;
+  }
 
   const buttonText = msg.button?.text ?? msg.interactive?.button_reply?.title ?? null;
   const media = mediaOf(msg);
@@ -994,7 +1085,8 @@ async function applyInbound(db: Db, event: KapsoEvent) {
       mediaName: media?.mediaName ?? null,
       action,
       conversationId: event.conversation?.id ?? null,
-      receivedAt: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
+      replyTo: msg.context?.id?.slice(0, 200) ?? null,
+      receivedAt,
     },
   });
   if (!firmId) console.info(`[kapso-webhook] +${phone} numarasından cevap: borç listesinde eşleşen firma yok`);
@@ -1017,7 +1109,7 @@ const MEDIA_LABELS: Record<MediaType, string> = {
 };
 
 /* =================================================================
- * Cevaptaki görsel / belge: Kapso'dan Kokpit sunucusu üzerinden alınır
+ * Cevaptaki görsel / belge: Kapso'dan Koqpit sunucusu üzerinden alınır
  * - Medya kimliği yoksa (eski kayıt) mesaj Kapso'dan sorgulanır ve kimlik kaydedilir.
  * - GET {apiBase}/{mediaId}?phone_number_id=… -> download_url (4 dk geçerli) -> dosya.
  * - WhatsApp medyayı 7 gün tutar; sonrası "artık alınamıyor" döner.

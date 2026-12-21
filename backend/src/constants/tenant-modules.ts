@@ -29,7 +29,7 @@ type TenantModuleDefinition = {
     permissions: readonly Permission[];
     /**
      * Satılmayan modül: Koqpit'in kendi Firma yönetimi ve yalnız Akkaş'a özel
-     * Tahsilat. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
+     * Tahsilat ve Akkaş İSG. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
      */
     internal?: boolean;
 };
@@ -202,8 +202,25 @@ export const TENANT_MODULES = [
     },
     {
         code: "isg",
-        name: "İSG Ziyaret Takvimi",
+        name: "Akkaş İSG (OSGB ziyaret takvimi)",
         permissions: ["isg:view-all", "isg-firms:manage", "isg-calendar:manage"],
+        // Yalnız Akkaş (karar 21.12): Akkaş OSGB uzmanlarının plan takibi, firmaları
+        // ve ziyaret takvimi. Satılmaz; firma formunda seçenek değil. Veri yine de
+        // firmaya ayrılı (IsgFirm.tenantId). Müşteriye satılan "İSG Takip" ayrı modül.
+        internal: true,
+    },
+    {
+        code: "isg-takip",
+        name: "İSG Takip",
+        // Eğitim, makine, bakım ve kalibrasyon kayıtları (OSGB takviminden ayrı)
+        permissions: ["isg-tracking:view", "isg-tracking:manage"],
+    },
+    {
+        code: "bordro",
+        name: "Bordro",
+        // Ücret kartı, puantaj, ek ödeme/kesinti, bordro, banka listesi, icra,
+        // E-Bildirge, rapor sorgulama ve bordro hesaplama
+        permissions: ["payroll:view", "payroll:manage"],
     },
     {
         code: "platform",

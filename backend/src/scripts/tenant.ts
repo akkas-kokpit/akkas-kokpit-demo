@@ -246,6 +246,8 @@ function describeLists(lists: DefaultListCounts): string {
         `${lists.shipmentCarriers} kargo firması`,
         `${lists.packageTypes} paket türü`,
         `${lists.assetCategories} demirbaş kategorisi`,
+        `${lists.payrollAdjustmentTypes} bordro fiş türü`,
+        `${lists.isgTrainingTypes} İSG eğitim türü`,
     ].join(", ");
 }
 
@@ -254,7 +256,7 @@ async function defaultLists(args: string[]) {
     const slug = parseSlug(args[0]);
     const tenant = await findTenant(slug);
     const lists = await createDefaultLists(tenant.id);
-    const total = lists.visitPurposes + lists.shipmentCarriers + lists.packageTypes + lists.assetCategories;
+    const total = Object.values(lists).reduce((sum, count) => sum + count, 0);
     console.log(
         total > 0
             ? `${tenant.name} başlangıç listelerine eklendi: ${describeLists(lists)}.`

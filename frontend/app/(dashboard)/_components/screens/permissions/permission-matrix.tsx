@@ -14,7 +14,7 @@ import {
   LEAVE_BLOCK_LABELS,
   LEAVE_MODULE_PERMISSIONS,
   effectiveRoleIds,
-  permissionsFromRoles,
+  permissionsFromAllRoles,
   sameSet,
   updateRole,
   updateUserAccess,
@@ -1129,8 +1129,9 @@ function cellResolver(
   person: UserAccess,
   roles: Role[],
 ): (permission: Permission) => PersonCell {
-  // Ekiplerinden gelen roller de "rolünden geliyor" sayılır
-  const fromRoles = permissionsFromRoles(effectiveRoleIds(person), roles);
+  // Ekiplerinden gelen roller de "rolünden geliyor" sayılır (ekip rolünden
+  // geçmeyen izinler hariç, ör. firma listesi)
+  const fromRoles = permissionsFromAllRoles(person, person.roleIds, roles);
   const extra = new Set(person.extraPermissions);
   const leaveBlock = person.leaveBlock ?? null;
 
