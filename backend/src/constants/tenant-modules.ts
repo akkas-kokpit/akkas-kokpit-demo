@@ -192,6 +192,11 @@ export const TENANT_MODULES = [
         name: "Görev Yönetimi",
         permissions: ["tasks:view", "task-reports:view", "tasks:manage-all"],
     },
+    {
+        code: "isg",
+        name: "İSG Ziyaret Takvimi",
+        permissions: ["isg:view-all", "isg-firms:manage", "isg-calendar:manage"],
+    },
 ] as const satisfies readonly TenantModuleDefinition[];
 
 export type TenantModuleCode = (typeof TENANT_MODULES)[number]["code"];

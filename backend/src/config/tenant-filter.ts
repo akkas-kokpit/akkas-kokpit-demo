@@ -35,6 +35,7 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "PerformanceCompetency",
     "PerformanceSetting",
     "Project",
+    "IsgFirm",
     "SignatureSettings",
     "TenantMailSettings",
     "TenantDisclosure",
@@ -110,6 +111,13 @@ export const TENANT_RELATION_SCOPES: Readonly<
     WorkTaskComment: (tenantId) => ({ task: { createdBy: { tenantId } } }),
     WorkTaskEvent: (tenantId) => ({ task: { createdBy: { tenantId } } }),
     WorkTaskView: (tenantId) => ({ task: { createdBy: { tenantId } } }),
+    // İSG: firma listesi IsgFirm.tenantId; takvim, not ve planlar uzmana bağlı
+    IsgFirmMatch: (tenantId) => ({ privateFirm: { tenantId } }),
+    IsgCalendarEntry: (tenantId) => ({ expert: { tenantId } }),
+    IsgDayNote: (tenantId) => ({ expert: { tenantId } }),
+    IsgMonthPlan: (tenantId) => ({ expert: { tenantId } }),
+    IsgPlanSeen: (tenantId) => ({ user: { tenantId } }),
+    IsgCheckNote: (tenantId) => ({ expert: { tenantId } }),
 
     // Proje yönetimi: üye, ekip, etiket ve görev projeye; görevin alt kayıtları göreve bağlı
     ProjectMember: (tenantId) => ({ project: { tenantId } }),
