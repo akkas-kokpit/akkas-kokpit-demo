@@ -48,6 +48,7 @@ import {
 } from "../constants/tenant-modules.js";
 import { createTenant, removeTenantLogo, setTenantLogo } from "../services/platform-tenant.service.js";
 import { decrypt, encrypt } from "../utils/crypto.js";
+import { explainMailError, SMTP_HOST_PATTERN } from "../utils/mail-error.js";
 import { ALLOWED_SMTP_PORTS, createMailTransport } from "../utils/mailer.js";
 import { createDefaultLists, type DefaultListCounts } from "../utils/tenant-defaults.js";
 import {
@@ -298,7 +299,6 @@ function textOption(options: Map<string, string | true>, name: string): string |
 }
 
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
-const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 
 /** Şifreyi ekranda göstermeden sorar */
 async function askHidden(question: string): Promise<string> {
@@ -362,7 +362,7 @@ async function setMail(args: string[]) {
     const noAuth = options.has("sifresiz");
     const username = noAuth ? null : textOption(options, "kullanici") || fromAddress || null;
 
-    if (!host || !HOST_PATTERN.test(host)) {
+    if (!host || !SMTP_HOST_PATTERN.test(host)) {
         throw new Error("--host geçersiz (ör. smtp.office365.com).");
     }
     if (!(ALLOWED_SMTP_PORTS as readonly number[]).includes(port)) {
@@ -438,28 +438,6 @@ async function removeMail(args: string[]) {
             ? `${tenant.name} mail ayarı silindi.${tenant.id === TEMPLATE_TENANT_ID ? " Sunucu .env'deki ayar kullanılacak." : " Bu firmadan artık e-posta gitmez."}`
             : `${tenant.name} için kayıtlı mail ayarı yoktu.`,
     );
-}
-
-/** Gönderim hatasını anlaşılır bir cümleye çevirir */
-function explainMailError(error: unknown): string {
-    const code = (error as { code?: string } | null)?.code;
-    const message = error instanceof Error ? error.message : String(error);
-    switch (code) {
-        case "EAUTH":
-            return `Kullanıcı adı ya da şifre kabul edilmedi. Office 365'te bu hesap için "SMTP AUTH" açık olmalı. (${message})`;
-        case "EDNS":
-        case "ENOTFOUND":
-            return `Sunucu adı bulunamadı, --host'u kontrol edin. (${message})`;
-        case "ETIMEDOUT":
-        case "ECONNECTION":
-        case "ESOCKET":
-        case "ECONNREFUSED":
-            return `Sunucuya bağlanılamadı; sunucu adı, port ve --ssl ayarını kontrol edin. (${message})`;
-        case "EENVELOPE":
-            return `Sunucu gönderen ya da alıcı adresini kabul etmedi; gönderen adres bu hesaba ait olmalı. (${message})`;
-        default:
-            return message;
-    }
 }
 
 async function testMail(args: string[]) {

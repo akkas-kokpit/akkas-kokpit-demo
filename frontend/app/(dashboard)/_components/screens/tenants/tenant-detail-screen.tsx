@@ -28,7 +28,9 @@ import { AdminsTab } from "./admins-tab";
 import { GeneralTab } from "./general-tab";
 import { KvkkTab } from "./kvkk-tab";
 import { LogoTab } from "./logo-tab";
+import { MailTab } from "./mail-tab";
 import { ModulesTab } from "./modules-tab";
+import { QrTab } from "./qr-tab";
 
 const isTabKey = (value: string | null): value is TenantTabKey =>
   TENANT_TABS.some((item) => item.key === value);
@@ -244,7 +246,24 @@ export function TenantDetailScreen() {
                 showToast({ kind: "success", title: message })
               }
             />
-          ) : tab === "yoneticiler" ? (
+          ) : tab === "eposta" ? (
+            <MailTab
+              tenant={tenant}
+              currentUserEmail={user.email}
+              onTenantChanged={(next) => setData({ tenant: next, modules })}
+              onMessage={(message) =>
+                showToast({ kind: "success", title: message })
+              }
+            />
+          ) : tab === "qr" ? (
+            <QrTab
+              tenant={tenant}
+              onTenantChanged={(next) => setData({ tenant: next, modules })}
+              onMessage={(message) =>
+                showToast({ kind: "success", title: message })
+              }
+            />
+          ) : (
             <AdminsTab
               tenant={tenant}
               currentUserId={user.id}
@@ -253,14 +272,6 @@ export function TenantDetailScreen() {
                 showToast({ kind: "success", title: message })
               }
             />
-          ) : (
-            <p className="rounded-xl bg-secondary/50 px-4 py-6 text-center text-sm text-muted-foreground">
-              Durum:{" "}
-              <span className="font-semibold text-foreground">
-                {statuses[tab].text}
-              </span>
-              . Bu sekmenin düzenleme ekranı sonraki adımlarda gelecek.
-            </p>
           )}
         </section>
       </div>

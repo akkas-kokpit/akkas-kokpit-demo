@@ -18,10 +18,27 @@ export type TenantSummary = {
   hasKvkkInfo: boolean;
   hasOwnDisclosure: boolean;
   hasQrCodes: boolean;
+  /** Aktif QR lokasyonu sayısı; 0 ise QR ile giriş çalışmaz */
+  qrLocationCount: number;
   createdAt: string;
 };
 
-export type ModuleOption = { code: string; name: string };
+export type ModuleOption = {
+  code: string;
+  name: string;
+  /** Modülün yetkileri (menü önizlemesi için) */
+  permissions: string[];
+};
+
+/**
+ * Her firmada açık, modüle bağlı olmayan yetkiler
+ * (backend/src/constants/tenant-modules.ts > CORE_PERMISSIONS ile aynı)
+ */
+export const CORE_PERMISSIONS = [
+  "home:view",
+  "permissions:manage",
+  "disclosure:view",
+];
 
 export type TenantsResponse = {
   tenants: TenantSummary[];
@@ -195,6 +212,80 @@ export function publishTenantDisclosure(
   });
 }
 
+export type TenantMail = {
+  configured: boolean;
+  /** Ayar yoksa Akkaş sunucudaki ortak ayarı kullanır */
+  usesServer: boolean;
+  host: string | null;
+  port: number | null;
+  security: "ssl" | "starttls" | null;
+  username: string | null;
+  /** Şifre kayıtlı mı (şifre hiçbir zaman ekrana gelmez) */
+  hasPassword: boolean;
+  fromName: string | null;
+  fromAddress: string | null;
+  updatedAt: string | null;
+};
+
+export type TenantMailInput = {
+  host: string;
+  port: number;
+  security: "ssl" | "starttls";
+  auth: boolean;
+  username: string | null;
+  password: string | null;
+  fromName: string;
+  fromAddress: string;
+};
+
+export async function fetchTenantMail(id: number): Promise<TenantMail> {
+  return (await apiFetch<{ mail: TenantMail }>(`/platform/tenants/${id}/mail`))
+    .mail;
+}
+
+export function saveTenantMail(
+  id: number,
+  input: TenantMailInput,
+): Promise<{ mail: TenantMail; tenant: TenantSummary }> {
+  return apiFetch(`/platform/tenants/${id}/mail`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeTenantMail(
+  id: number,
+): Promise<{ mail: TenantMail; tenant: TenantSummary }> {
+  return apiFetch(`/platform/tenants/${id}/mail`, { method: "DELETE" });
+}
+
+export async function sendTenantTestMail(
+  id: number,
+  to: string,
+): Promise<void> {
+  await apiFetch(`/platform/tenants/${id}/mail/test`, {
+    method: "POST",
+    body: JSON.stringify({ to }),
+  });
+}
+
+export type TenantQr = {
+  inCode: string | null;
+  outCode: string | null;
+  /** Akkaş: sunucudaki (.env) kodlar geçerli */
+  usesServerCodes: boolean;
+};
+
+export async function fetchTenantQr(id: number): Promise<TenantQr> {
+  return (await apiFetch<{ qr: TenantQr }>(`/platform/tenants/${id}/qr`)).qr;
+}
+
+export function renewTenantQr(
+  id: number,
+): Promise<{ qr: TenantQr; tenant: TenantSummary }> {
+  return apiFetch(`/platform/tenants/${id}/qr/renew`, { method: "POST" });
+}
+
 /** Firma sayfasının sekmeleri, ekrandaki sırayla */
 export const TENANT_TABS = [
   { key: "genel", label: "Genel" },
@@ -243,7 +334,14 @@ export function tenantTabStatus(
             ? "Sunucu"
             : "Eksik",
     },
-    qr: { ok: tenant.hasQrCodes, text: tenant.hasQrCodes ? "Hazır" : "Yok" },
+    qr: {
+      ok: tenant.hasQrCodes && tenant.qrLocationCount > 0,
+      text: !tenant.hasQrCodes
+        ? "Kod yok"
+        : tenant.qrLocationCount === 0
+          ? "Konum yok"
+          : "Hazır",
+    },
   };
 }
 

@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  CORE_PERMISSIONS,
   updateTenantModules,
   type ModuleOption,
   type TenantResponse,
   type TenantSummary,
 } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+
+import { groupNavigation, navigationItems } from "../../../_lib/navigation";
 
 /**
  * Firma sayfası > Modüller: firmanın satın aldığı modüller. Açılan modülün
@@ -33,6 +36,26 @@ export function ModulesTab({
   const removed = tenant.modules.filter((code) => !selected.includes(code));
   const dirty = added.length > 0 || removed.length > 0;
   const allSelected = selected.length === options.length;
+
+  const menu = useMemo(() => {
+    const allowed = new Set<string>([
+      ...CORE_PERMISSIONS,
+      ...options
+        .filter((option) => selected.includes(option.code))
+        .flatMap((option) => option.permissions),
+    ]);
+    return groupNavigation(
+      navigationItems.filter((item) => {
+        if (!allowed.has(item.permission)) return false;
+        // Yöneticinin menüsü: çalışanın kendi sayfaları (İzinlerim gibi) hariç
+        return !("personal" in item && item.personal === true);
+      }),
+    );
+  }, [options, selected]);
+  const pageCount = menu.reduce(
+    (sum, section) => sum + section.items.length,
+    0,
+  );
 
   function toggle(code: string, checked: boolean) {
     setSelected((current) =>
@@ -89,27 +112,80 @@ export function ModulesTab({
         </p>
       )}
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {options.map((option) => {
-          const checked = selected.includes(option.code);
-          return (
-            <label
-              key={option.code}
-              className={cn(
-                "flex min-h-12 items-center gap-3 rounded-xl border border-border px-3 text-sm hover:bg-secondary/40",
-                checked && "bg-secondary/40",
-              )}
-            >
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={(event) => toggle(option.code, event.target.checked)}
-                className="size-4 accent-primary"
-              />
-              {option.name}
-            </label>
-          );
-        })}
+      <div className="flex flex-wrap items-start gap-5">
+        <div className="grid min-w-0 flex-[999_1_420px] gap-2 sm:grid-cols-2">
+          {options.map((option) => {
+            const checked = selected.includes(option.code);
+            return (
+              <label
+                key={option.code}
+                className={cn(
+                  "flex min-h-12 items-center gap-3 rounded-xl border border-border px-3 text-sm hover:bg-secondary/40",
+                  checked && "bg-secondary/40",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(event) =>
+                    toggle(option.code, event.target.checked)
+                  }
+                  className="size-4 accent-primary"
+                />
+                {option.name}
+              </label>
+            );
+          })}
+        </div>
+
+        <aside
+          aria-label="Menü önizlemesi"
+          className="flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:w-64 lg:flex-none"
+        >
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-semibold">Menü önizlemesi</span>
+            <span className="text-xs text-muted-foreground">
+              Firmanın yöneticisi {pageCount} sayfa görür.
+            </span>
+          </div>
+          <nav
+            aria-label={`${tenant.name} menüsü`}
+            className="flex max-h-[520px] flex-col gap-1 overflow-y-auto rounded-lg border border-sidebar-border bg-sidebar p-2"
+          >
+            {menu.length === 0 && (
+              <span className="px-2 py-3 text-xs text-sidebar-foreground/70">
+                Hiç sayfa yok.
+              </span>
+            )}
+            {menu.map((section, index) => (
+              <div
+                key={section.title ?? `s-${index}`}
+                className="flex flex-col"
+              >
+                {section.title && (
+                  <span className="px-2 pt-2 pb-1 text-[11px] font-semibold text-sidebar-foreground/70">
+                    {section.title}
+                  </span>
+                )}
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <span
+                      key={item.href}
+                      className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-sidebar-foreground"
+                    >
+                      <Icon className="size-3.5 opacity-70" aria-hidden />
+                      {item.label}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Kaydetmeden önce seçime göre değişir.
+          </p>
+        </aside>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">

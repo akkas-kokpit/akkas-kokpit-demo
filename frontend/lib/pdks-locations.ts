@@ -30,33 +30,52 @@ export type PdksLocationInput = {
   isActive?: boolean;
 };
 
-export async function fetchPdksLocations(): Promise<PdksLocationsResponse> {
-  const result = await apiFetch<{ data: PdksLocationsResponse }>("/pdks/locations");
-  return result.data;
+/**
+ * Lokasyon işlemleri. Aynı ekran iki yerde açılır: firmanın kendi
+ * Hesap Yönetimi › QR Lokasyonları sayfası ("/pdks/locations") ve Koqpit
+ * firma yönetiminde firmanın yerine girmek için
+ * ("/platform/tenants/:id/locations"). Kayıtlar aynıdır; biri girince
+ * öbürü de görür.
+ */
+export type PdksLocationsApi = {
+  fetch: () => Promise<PdksLocationsResponse>;
+  create: (input: PdksLocationInput) => Promise<PdksLocation>;
+  importEnvOffices: () => Promise<{ added: number }>;
+  update: (id: number, input: Partial<PdksLocationInput>) => Promise<PdksLocation>;
+  remove: (id: number) => Promise<void>;
+};
+
+export function pdksLocationsApi(base: string): PdksLocationsApi {
+  return {
+    fetch: async () => (await apiFetch<{ data: PdksLocationsResponse }>(base)).data,
+    create: async (input) =>
+      (
+        await apiFetch<{ data: PdksLocation }>(base, {
+          method: "POST",
+          body: JSON.stringify(input),
+        })
+      ).data,
+    importEnvOffices: async () =>
+      (await apiFetch<{ data: { added: number } }>(`${base}/import-env`, { method: "POST" })).data,
+    update: async (id, input) =>
+      (
+        await apiFetch<{ data: PdksLocation }>(`${base}/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(input),
+        })
+      ).data,
+    remove: async (id) => {
+      await apiFetch(`${base}/${id}`, { method: "DELETE" });
+    },
+  };
 }
 
-export async function createPdksLocation(input: PdksLocationInput): Promise<PdksLocation> {
-  const result = await apiFetch<{ data: PdksLocation }>("/pdks/locations", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
-  return result.data;
-}
+/** Firmanın kendi sayfası */
+export const ownPdksLocationsApi = pdksLocationsApi("/pdks/locations");
 
+export const fetchPdksLocations = ownPdksLocationsApi.fetch;
+export const createPdksLocation = ownPdksLocationsApi.create;
 /** Sunucu ayarındaki ofis konumlarını listeye ekler */
-export async function importPdksEnvOffices(): Promise<{ added: number }> {
-  const result = await apiFetch<{ data: { added: number } }>("/pdks/locations/import-env", { method: "POST" });
-  return result.data;
-}
-
-export async function updatePdksLocation(id: number, input: Partial<PdksLocationInput>): Promise<PdksLocation> {
-  const result = await apiFetch<{ data: PdksLocation }>(`/pdks/locations/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(input),
-  });
-  return result.data;
-}
-
-export async function deletePdksLocation(id: number): Promise<void> {
-  await apiFetch(`/pdks/locations/${id}`, { method: "DELETE" });
-}
+export const importPdksEnvOffices = ownPdksLocationsApi.importEnvOffices;
+export const updatePdksLocation = ownPdksLocationsApi.update;
+export const deletePdksLocation = ownPdksLocationsApi.remove;

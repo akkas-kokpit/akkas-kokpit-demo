@@ -19,13 +19,10 @@ import { Toaster, useToasts } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  createPdksLocation,
-  deletePdksLocation,
-  fetchPdksLocations,
-  importPdksEnvOffices,
-  updatePdksLocation,
+  ownPdksLocationsApi,
   type PdksArea,
   type PdksLocation,
+  type PdksLocationsApi,
   type PdksLocationsResponse,
 } from "@/lib/pdks-locations";
 import { cn } from "@/lib/utils";
@@ -46,7 +43,17 @@ function coords(area: PdksArea) {
  * lokasyonlardan birinin yarıçapı içinde olmalıdır. Hiç aktif lokasyon yoksa
  * sunucu ayarındaki ofis konumları geçerlidir.
  */
-export function PdksLocationsScreen() {
+export function PdksLocationsScreen({
+  api = ownPdksLocationsApi,
+  embedded = false,
+  onChanged,
+}: {
+  api?: PdksLocationsApi;
+  /** Koqpit firma yönetiminde, firmanın sayfasında bir bölüm olarak */
+  embedded?: boolean;
+  /** Liste değişince (firma sayfasındaki durumu tazelemek için) */
+  onChanged?: () => void;
+} = {}) {
   const [data, setData] = useState<PdksLocationsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PdksLocation | "new" | null>(null);
@@ -54,12 +61,18 @@ export function PdksLocationsScreen() {
 
   const load = useCallback(async () => {
     try {
-      setData(await fetchPdksLocations());
+      setData(await api.fetch());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lokasyonlar yüklenemedi.");
     }
-  }, []);
+  }, [api]);
+
+  /** Bir değişiklikten sonra: listeyi tazele, firma sayfasına haber ver */
+  const reload = useCallback(async () => {
+    await load();
+    onChanged?.();
+  }, [load, onChanged]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -69,7 +82,7 @@ export function PdksLocationsScreen() {
   async function run(action: () => Promise<unknown>, success: string) {
     try {
       await action();
-      await load();
+      await reload();
       showToast({ kind: "success", title: success });
     } catch (err) {
       showToast({ kind: "error", title: err instanceof Error ? err.message : "İşlem yapılamadı." });
@@ -78,15 +91,18 @@ export function PdksLocationsScreen() {
 
   function confirmDelete(location: PdksLocation) {
     const last = (data?.locations.filter((l) => l.isActive && l.id !== location.id).length ?? 0) === 0;
+    const hasEnvOffices = (data?.envOffices.length ?? 0) > 0;
     showToast({
       kind: "confirm",
       danger: true,
       title: `${location.name} silinsin mi?`,
       description: last
-        ? "Bu son aktif lokasyon. Silinirse QR yalnızca sunucu ayarındaki ofis konumlarında geçerli olur."
+        ? hasEnvOffices
+          ? "Bu son aktif lokasyon. Silinirse QR yalnızca sunucu ayarındaki ofis konumlarında geçerli olur."
+          : "Bu son aktif lokasyon. Silinirse QR ile giriş/çıkış hiçbir yerde çalışmaz."
         : "Bu konumda QR okutma artık kabul edilmez. Geçici durdurmak için pasife almayı tercih edin.",
       actionLabel: "Sil",
-      onAction: () => void run(() => deletePdksLocation(location.id), "Lokasyon silindi."),
+      onAction: () => void run(() => api.remove(location.id), "Lokasyon silindi."),
     });
   }
 
@@ -98,10 +114,14 @@ export function PdksLocationsScreen() {
     <div className="flex flex-col gap-3">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-base font-semibold tracking-tight sm:text-lg">QR Lokasyonları</h1>
+          {embedded ? (
+            <h3 className="text-sm font-semibold">QR lokasyonları</h3>
+          ) : (
+            <h1 className="text-base font-semibold tracking-tight sm:text-lg">QR Lokasyonları</h1>
+          )}
           <p className="mt-0.5 text-xs text-muted-foreground">
-            QR kodları sabittir, asılı QR&apos;lar değişmez. QR okutan kişi aşağıdaki aktif lokasyonlardan
-            birinin yarıçapı içindeyse giriş/çıkış kabul edilir.
+            QR okutan kişi aşağıdaki aktif lokasyonlardan birinin yarıçapı içindeyse giriş/çıkış kabul
+            edilir.
           </p>
         </div>
         {editing !== "new" && (
@@ -111,7 +131,20 @@ export function PdksLocationsScreen() {
         )}
       </header>
 
-      {data?.source === "ENV" && (
+      {data?.source === "ENV" && data.envOffices.length === 0 && (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <span>
+            <span className="font-medium">Aktif lokasyon yok: QR ile giriş/çıkış çalışmaz.</span>{" "}
+            <span className="text-muted-foreground">Ofisin konumunu &quot;Yeni lokasyon&quot; ile ekleyin.</span>
+          </span>
+        </p>
+      )}
+
+      {data?.source === "ENV" && data.envOffices.length > 0 && (
         <div className="flex flex-wrap items-start gap-2 rounded-xl border border-sky-300 bg-sky-500/10 px-3 py-2.5 text-sm dark:border-sky-800">
           <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden />
           <div className="min-w-0 flex-1">
@@ -138,7 +171,7 @@ export function PdksLocationsScreen() {
               type="button"
               size="sm"
               className="h-8 gap-1.5"
-              onClick={() => void run(importPdksEnvOffices, `${importable.length} konum listeye aktarıldı.`)}
+              onClick={() => void run(api.importEnvOffices, `${importable.length} konum listeye aktarıldı.`)}
             >
               <Download className="size-4" aria-hidden /> Listeye aktar
             </Button>
@@ -150,8 +183,8 @@ export function PdksLocationsScreen() {
         <LocationForm
           onCancel={() => setEditing(null)}
           onSave={async (input) => {
-            await createPdksLocation(input);
-            await load();
+            await api.create(input);
+            await reload();
             setEditing(null);
             showToast({ kind: "success", title: "Lokasyon eklendi." });
           }}
@@ -179,8 +212,8 @@ export function PdksLocationsScreen() {
                   location={location}
                   onCancel={() => setEditing(null)}
                   onSave={async (input) => {
-                    await updatePdksLocation(location.id, input);
-                    await load();
+                    await api.update(location.id, input);
+                    await reload();
                     setEditing(null);
                     showToast({ kind: "success", title: "Lokasyon güncellendi." });
                   }}
@@ -219,7 +252,7 @@ export function PdksLocationsScreen() {
                     size="sm"
                     className="h-7 px-2 text-xs"
                     onClick={() => void run(
-                      () => updatePdksLocation(location.id, { isActive: !location.isActive }),
+                      () => api.update(location.id, { isActive: !location.isActive }),
                       location.isActive ? "Lokasyon pasife alındı." : "Lokasyon aktif edildi.",
                     )}
                   >

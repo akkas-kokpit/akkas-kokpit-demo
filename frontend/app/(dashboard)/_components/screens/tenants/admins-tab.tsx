@@ -12,7 +12,15 @@ import {
   type TenantAdmin,
   type TenantSummary,
 } from "@/lib/platform";
+import {
+  hasErrors,
+  LIMITS,
+  validateEmail,
+  validatePersonName,
+} from "@/lib/platform-validation";
 import { cn } from "@/lib/utils";
+
+import { FormField, TextInput } from "./form-field";
 
 /*
  * Firma sayfası > Yöneticiler: firmanın Admin'leri. Yönetici ekleme (tablonun
@@ -72,20 +80,38 @@ export function AdminsTab({
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
-  const [addErrors, setAddErrors] = useState<Record<string, string>>({});
+  /** Sunucunun döndüğü alan hataları (alan değişince silinir) */
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+
+  const localErrors: Record<string, string | null> = {
+    firstName: validatePersonName("Ad")(firstName),
+    lastName: validatePersonName("Soyad")(lastName),
+    email: validateEmail(email),
+  };
+  const shown = (key: string) =>
+    serverErrors[key] || (touched[key] ? localErrors[key] : null);
+  const touch = (key: string) =>
+    setTouched((current) => ({ ...current, [key]: true }));
+  const clearServer = (key: string) =>
+    setServerErrors((current) => ({ ...current, [key]: "" }));
 
   function closeAdd() {
     setShowAdd(false);
     setFirstName("");
     setLastName("");
     setEmail("");
-    setAddErrors({});
+    setServerErrors({});
+    setTouched({});
+    setError(null);
   }
 
   async function add(event: React.FormEvent) {
     event.preventDefault();
+    setTouched({ firstName: true, lastName: true, email: true });
+    if (hasErrors(localErrors)) return;
     setError(null);
-    setAddErrors({});
+    setServerErrors({});
     setBusy(true);
     try {
       const result = await addTenantAdmin(tenant.id, {
@@ -100,15 +126,15 @@ export function AdminsTab({
       );
       closeAdd();
     } catch (err) {
-      setAddErrors(getFieldErrors(err));
-      setError(err instanceof Error ? err.message : "Yönetici eklenemedi.");
+      const fields = getFieldErrors(err);
+      setServerErrors(fields);
+      if (Object.keys(fields).length === 0) {
+        setError(err instanceof Error ? err.message : "Yönetici eklenemedi.");
+      }
     } finally {
       setBusy(false);
     }
   }
-
-  const cellInput =
-    "h-9 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <div className="flex flex-col gap-4">
@@ -259,76 +285,91 @@ export function AdminsTab({
               onSubmit={add}
               noValidate
               aria-label="Yönetici ekle"
-              className="border-t border-border bg-secondary/30 px-4 py-3"
+              className="flex flex-col gap-3 border-t border-border bg-secondary/30 px-4 py-4"
             >
-              <div className="flex flex-wrap items-start gap-2">
-                <label className="flex min-w-32 flex-1 flex-col gap-1">
-                  <span className="sr-only">Ad</span>
-                  <input
+              <p className="text-sm font-semibold">Yeni yönetici</p>
+              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+                <FormField
+                  id="new-admin-first"
+                  label="Ad"
+                  required
+                  error={shown("firstName")}
+                >
+                  <TextInput
+                    id="new-admin-first"
                     autoFocus
+                    autoComplete="off"
                     value={firstName}
-                    onChange={(event) => setFirstName(event.target.value)}
-                    placeholder="Ad"
-                    className={cellInput}
+                    maxLength={LIMITS.personName.max}
+                    onChange={(event) => {
+                      setFirstName(event.target.value);
+                      clearServer("firstName");
+                    }}
+                    onBlur={() => touch("firstName")}
+                    error={shown("firstName")}
                   />
-                  {addErrors["firstName"] && (
-                    <span className="text-xs text-destructive">
-                      {addErrors["firstName"]}
-                    </span>
-                  )}
-                </label>
-                <label className="flex min-w-32 flex-1 flex-col gap-1">
-                  <span className="sr-only">Soyad</span>
-                  <input
+                </FormField>
+                <FormField
+                  id="new-admin-last"
+                  label="Soyad"
+                  required
+                  error={shown("lastName")}
+                >
+                  <TextInput
+                    id="new-admin-last"
+                    autoComplete="off"
                     value={lastName}
-                    onChange={(event) => setLastName(event.target.value)}
-                    placeholder="Soyad"
-                    className={cellInput}
+                    maxLength={LIMITS.personName.max}
+                    onChange={(event) => {
+                      setLastName(event.target.value);
+                      clearServer("lastName");
+                    }}
+                    onBlur={() => touch("lastName")}
+                    error={shown("lastName")}
                   />
-                  {addErrors["lastName"] && (
-                    <span className="text-xs text-destructive">
-                      {addErrors["lastName"]}
-                    </span>
-                  )}
-                </label>
-                <label className="flex min-w-56 flex-[2] flex-col gap-1">
-                  <span className="sr-only">E-posta</span>
-                  <input
+                </FormField>
+                <FormField
+                  id="new-admin-email"
+                  label="E-posta"
+                  required
+                  error={shown("email")}
+                  hint="Girişte kullanılır; başka bir firmada kayıtlı olmamalı."
+                >
+                  <TextInput
+                    id="new-admin-email"
                     type="email"
+                    inputMode="email"
+                    autoComplete="off"
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="E-posta (girişte kullanılır)"
-                    className={cellInput}
+                    maxLength={LIMITS.email.max}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      clearServer("email");
+                    }}
+                    onBlur={() => touch("email")}
+                    placeholder="ad.soyad@firma.com"
+                    error={shown("email")}
+                    hasHint
                   />
-                  {addErrors["email"] && (
-                    <span className="text-xs text-destructive">
-                      {addErrors["email"]}
-                    </span>
-                  )}
-                </label>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-9 px-3"
-                    disabled={busy}
-                    onClick={closeAdd}
-                  >
-                    Vazgeç
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="h-9 px-4 font-semibold"
-                    disabled={
-                      busy ||
-                      !firstName.trim() ||
-                      !lastName.trim() ||
-                      !email.trim()
-                    }
-                  >
-                    {busy ? "Ekleniyor…" : "Ekle"}
-                  </Button>
-                </div>
+                </FormField>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 px-4"
+                  disabled={busy}
+                  onClick={closeAdd}
+                >
+                  Vazgeç
+                </Button>
+                <Button
+                  type="submit"
+                  className="h-10 px-5 font-semibold"
+                  disabled={busy}
+                >
+                  {busy ? "Ekleniyor…" : "Yönetici ekle"}
+                </Button>
               </div>
             </form>
           )}

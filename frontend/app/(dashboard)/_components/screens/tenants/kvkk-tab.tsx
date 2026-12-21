@@ -12,9 +12,19 @@ import {
   type TenantKvkk,
   type TenantSummary,
 } from "@/lib/platform";
+import {
+  hasErrors,
+  LIMITS,
+  validateDisclosureBody,
+  validateDisclosureTitle,
+  validateEmail,
+  validateLegalAddress,
+  validateLegalName,
+} from "@/lib/platform-validation";
 import { cn } from "@/lib/utils";
 
 import { DisclosureBody } from "../../disclosure";
+import { FormField, TextArea, TextInput } from "./form-field";
 
 const DEFAULT_TITLE =
   "Kişisel Verilerin Korunması Kanunu Kapsamında Personel Aydınlatma Metni";
@@ -24,9 +34,6 @@ const SOURCE_LABEL: Record<NonNullable<TenantKvkk["source"]>, string> = {
   platform: "Akkaş'ın metni",
   template: "Koqpit şablon metni (aşağıdaki bilgilerle doldurulmuş)",
 };
-
-const inputClass =
-  "w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * Firma sayfası > KVKK: çalışanların ilk girişte okuyup onayladığı aydınlatma
@@ -217,18 +224,33 @@ function InfoForm({
   const [legalName, setLegalName] = useState(kvkk.legalName ?? "");
   const [legalAddress, setLegalAddress] = useState(kvkk.legalAddress ?? "");
   const [kvkkEmail, setKvkkEmail] = useState(kvkk.kvkkEmail ?? "");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const localErrors: Record<string, string | null> = {
+    legalName: validateLegalName(legalName),
+    legalAddress: validateLegalAddress(legalAddress),
+    kvkkEmail: validateEmail(kvkkEmail),
+  };
+  const shown = (key: string) =>
+    serverErrors[key] || (touched[key] ? localErrors[key] : null);
+  const touch = (key: string) =>
+    setTouched((current) => ({ ...current, [key]: true }));
+  const clearServer = (key: string) =>
+    setServerErrors((current) => ({ ...current, [key]: "" }));
 
   const dirty =
     legalName.trim() !== (kvkk.legalName ?? "") ||
     legalAddress.trim() !== (kvkk.legalAddress ?? "") ||
-    kvkkEmail.trim() !== (kvkk.kvkkEmail ?? "");
+    kvkkEmail.trim().toLowerCase() !== (kvkk.kvkkEmail ?? "");
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    setErrors({});
+    setTouched({ legalName: true, legalAddress: true, kvkkEmail: true });
+    if (hasErrors(localErrors)) return;
+    setServerErrors({});
     setError(null);
     setBusy(true);
     try {
@@ -240,8 +262,10 @@ function InfoForm({
         }),
       );
     } catch (err) {
-      setErrors(getFieldErrors(err));
-      setError(err instanceof Error ? err.message : "Kaydedilemedi.");
+      const fields = getFieldErrors(err);
+      setServerErrors(fields);
+      if (Object.keys(fields).length === 0)
+        setError(err instanceof Error ? err.message : "Kaydedilemedi.");
     } finally {
       setBusy(false);
     }
@@ -251,7 +275,7 @@ function InfoForm({
     <form
       onSubmit={save}
       noValidate
-      className="flex flex-col gap-3 border-t border-border pt-5"
+      className="flex flex-col gap-4 border-t border-border pt-5"
     >
       <div>
         <h3 className="text-base font-semibold">Veri sorumlusu bilgileri</h3>
@@ -260,61 +284,100 @@ function InfoForm({
           Değişince çalışanlar metni yeniden okur.
         </p>
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Veri sorumlusunun tam unvanı
-        <input
+      {error && (
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
+      <FormField
+        id="kvkk-legal-name"
+        label="Veri sorumlusunun tam unvanı"
+        required
+        error={shown("legalName")}
+        hint="Ticaret sicilindeki tam şirket unvanı; birden fazla şirketse hepsi."
+      >
+        <TextInput
+          id="kvkk-legal-name"
           value={legalName}
-          onChange={(event) => setLegalName(event.target.value)}
+          maxLength={LIMITS.legalName.max}
+          onChange={(event) => {
+            setLegalName(event.target.value);
+            clearServer("legalName");
+          }}
+          onBlur={() => touch("legalName")}
           placeholder="ör. Loris Danışmanlık A.Ş."
-          className={cn(inputClass, "h-10")}
+          error={shown("legalName")}
+          hasHint
         />
-        {errors["legalName"] && (
-          <span className="font-normal text-destructive">
-            {errors["legalName"]}
-          </span>
-        )}
-      </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Adres
-        <textarea
-          value={legalAddress}
-          onChange={(event) => setLegalAddress(event.target.value)}
+      </FormField>
+      <FormField
+        id="kvkk-address"
+        label="Adres"
+        required
+        error={shown("legalAddress")}
+        hint="Çalışanların KVKK başvurusu yapacağı açık adres."
+      >
+        <TextArea
+          id="kvkk-address"
           rows={2}
-          className={cn(inputClass, "py-2")}
+          value={legalAddress}
+          maxLength={LIMITS.legalAddress.max}
+          onChange={(event) => {
+            setLegalAddress(event.target.value);
+            clearServer("legalAddress");
+          }}
+          onBlur={() => touch("legalAddress")}
+          error={shown("legalAddress")}
+          hasHint
         />
-        {errors["legalAddress"] && (
-          <span className="font-normal text-destructive">
-            {errors["legalAddress"]}
-          </span>
-        )}
-      </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        KVKK başvuru e-postası
-        <input
+      </FormField>
+      <FormField
+        id="kvkk-email"
+        label="KVKK başvuru e-postası"
+        required
+        error={shown("kvkkEmail")}
+        className="sm:max-w-md"
+      >
+        <TextInput
+          id="kvkk-email"
           type="email"
+          inputMode="email"
           value={kvkkEmail}
-          onChange={(event) => setKvkkEmail(event.target.value)}
+          maxLength={LIMITS.email.max}
+          onChange={(event) => {
+            setKvkkEmail(event.target.value);
+            clearServer("kvkkEmail");
+          }}
+          onBlur={() => touch("kvkkEmail")}
           placeholder="kvkk@firma.com"
-          className={cn(inputClass, "h-10 sm:max-w-sm")}
+          error={shown("kvkkEmail")}
         />
-        {errors["kvkkEmail"] && (
-          <span className="font-normal text-destructive">
-            {errors["kvkkEmail"]}
-          </span>
+      </FormField>
+      <div className="flex justify-end gap-2">
+        {dirty && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 px-4"
+            disabled={busy}
+            onClick={() => {
+              setLegalName(kvkk.legalName ?? "");
+              setLegalAddress(kvkk.legalAddress ?? "");
+              setKvkkEmail(kvkk.kvkkEmail ?? "");
+              setTouched({});
+              setServerErrors({});
+            }}
+          >
+            Vazgeç
+          </Button>
         )}
-      </label>
-      <div className="flex justify-end">
         <Button
           type="submit"
           className="h-10 px-5 font-semibold"
-          disabled={
-            busy ||
-            !dirty ||
-            !legalName.trim() ||
-            !legalAddress.trim() ||
-            !kvkkEmail.trim()
-          }
+          disabled={busy || !dirty}
         >
           {busy ? "Kaydediliyor…" : "Kaydet"}
         </Button>
@@ -337,10 +400,18 @@ function PublishForm({
   const file = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(DEFAULT_TITLE);
   const [body, setBody] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const localErrors: Record<string, string | null> = {
+    title: validateDisclosureTitle(title),
+    body: validateDisclosureBody(body),
+  };
+  const shown = (key: string) =>
+    serverErrors[key] || (touched[key] ? localErrors[key] : null);
 
   async function readFile(selected: File) {
     setError(null);
@@ -351,10 +422,17 @@ function PublishForm({
       return;
     }
     setBody((await selected.text()).replace(/^\uFEFF/, ""));
+    setTouched((current) => ({ ...current, body: true }));
+  }
+
+  function askConfirm() {
+    setTouched({ title: true, body: true });
+    if (hasErrors(localErrors)) return;
+    setConfirm(true);
   }
 
   async function publish() {
-    setErrors({});
+    setServerErrors({});
     setError(null);
     setBusy(true);
     try {
@@ -362,16 +440,20 @@ function PublishForm({
         await publishTenantDisclosure(tenantId, { title: title.trim(), body }),
       );
     } catch (err) {
-      setErrors(getFieldErrors(err));
-      setError(err instanceof Error ? err.message : "Yayınlanamadı.");
+      const fields = getFieldErrors(err);
+      setServerErrors(fields);
+      if (Object.keys(fields).length === 0)
+        setError(err instanceof Error ? err.message : "Yayınlanamadı.");
       setConfirm(false);
     } finally {
       setBusy(false);
     }
   }
 
+  const length = body.trim().length;
+
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+    <div className="flex flex-col gap-4 rounded-xl border border-border p-4">
       <input
         ref={file}
         type="file"
@@ -385,49 +467,59 @@ function PublishForm({
           if (selected) void readFile(selected);
         }}
       />
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Başlık
-        <input
+      {error && (
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
+      <FormField id="kvkk-title" label="Başlık" required error={shown("title")}>
+        <TextInput
+          id="kvkk-title"
           value={title}
+          maxLength={LIMITS.disclosureTitle.max}
           onChange={(event) => setTitle(event.target.value)}
-          className={cn(inputClass, "h-10")}
+          onBlur={() => setTouched((current) => ({ ...current, title: true }))}
+          error={shown("title")}
         />
-        {errors["title"] && (
-          <span className="font-normal text-destructive">
-            {errors["title"]}
-          </span>
-        )}
-      </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        <span className="flex flex-wrap items-center justify-between gap-2">
-          Metin
-          <button
-            type="button"
-            onClick={() => file.current?.click()}
-            className="text-sm font-medium text-primary hover:underline"
-          >
-            .txt dosyasından oku
-          </button>
-        </span>
-        <textarea
+      </FormField>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => file.current?.click()}
+          className="text-sm font-medium text-primary hover:underline"
+        >
+          Metni .txt dosyasından oku
+        </button>
+      </div>
+      <FormField
+        id="kvkk-body"
+        label="Metin"
+        required
+        error={shown("body")}
+        hint={`${length.toLocaleString("tr-TR")} karakter · en az ${LIMITS.disclosureBody.min}. Alt başlık için satıra “## ”, madde için “- ” ile başlayın; **kalın** için iki yıldız.`}
+      >
+        <TextArea
+          id="kvkk-body"
+          rows={14}
           value={body}
-          onChange={(event) => setBody(event.target.value)}
-          rows={12}
-          placeholder="Metni Word ya da PDF'ten kopyalayıp buraya yapıştırın. Alt başlık için satıra “## ” ile, madde için “- ” ile başlayın; **kalın** yazı için iki yıldız."
-          className={cn(inputClass, "py-2 font-mono text-xs leading-relaxed")}
+          maxLength={LIMITS.disclosureBody.max}
+          onChange={(event) => {
+            setBody(event.target.value);
+            setServerErrors((current) => ({ ...current, body: "" }));
+          }}
+          onBlur={() => setTouched((current) => ({ ...current, body: true }))}
+          placeholder="Metni Word ya da PDF'ten kopyalayıp buraya yapıştırın."
+          error={shown("body")}
+          hasHint
+          className="font-mono text-xs leading-relaxed"
         />
-        {errors["body"] ? (
-          <span className="font-normal text-destructive">{errors["body"]}</span>
-        ) : (
-          <span className="text-xs font-normal text-muted-foreground">
-            {body.trim().length} karakter
-          </span>
-        )}
-      </label>
+      </FormField>
 
       {confirm ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-muted px-3 py-2.5 text-sm text-warning">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-muted px-3 py-2.5 text-sm text-warning">
           <span>
             Yayınlansın mı? Bütün çalışanlar bir sonraki girişte bu metni okuyup
             onaylayacak.
@@ -465,8 +557,7 @@ function PublishForm({
           <Button
             type="button"
             className="h-10 px-5 font-semibold"
-            disabled={body.trim().length < 200 || !title.trim()}
-            onClick={() => setConfirm(true)}
+            onClick={askConfirm}
           >
             Yayınla
           </Button>

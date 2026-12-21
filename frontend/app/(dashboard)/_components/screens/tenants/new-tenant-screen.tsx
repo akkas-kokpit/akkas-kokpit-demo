@@ -14,17 +14,45 @@ import {
   suggestSlug,
   type ModuleOption,
 } from "@/lib/platform";
+import {
+  LIMITS,
+  validateEmail,
+  validatePersonName,
+  validateSlug,
+  validateTenantName,
+} from "@/lib/platform-validation";
 import { cn } from "@/lib/utils";
 
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
-import { ErrorNote, Field, fieldClass } from "../offers/offer-ui";
+import { FormField, TextInput } from "./form-field";
 
 const STEPS = ["Firma bilgisi", "Modüller", "İlk yönetici", "Özet"] as const;
 
+type FieldKey = "name" | "slug" | "firstName" | "lastName" | "email";
+
+/** Alanın hangi adımda olduğu (hata olunca o adıma dönülür) */
+const STEP_OF: Record<FieldKey, number> = {
+  name: 0,
+  slug: 0,
+  firstName: 2,
+  lastName: 2,
+  email: 2,
+};
+
+/** Sunucunun alan adları → formdaki alanlar */
+const SERVER_FIELD: Record<string, FieldKey> = {
+  name: "name",
+  slug: "slug",
+  "admin.firstName": "firstName",
+  "admin.lastName": "lastName",
+  "admin.email": "email",
+};
+
 /**
- * Yeni firma: adım adım. Firma, modüller ve ilk yönetici girilir; "Firmayı aç"
- * denince roller, başlangıç listeleri ve ÇSYS QR kodları da kendiliğinden kurulur.
- * Logo, KVKK ve e-posta sonra firmanın sayfasındaki sekmelerden tamamlanır.
+ * Yeni firma: adım adım. Adımlar istenen sırayla açılır; her alan yazarken
+ * kontrol edilir, hata alanın altında görünür. "Firmayı aç" ancak bütün
+ * alanlar doğruysa açılır. Roller, başlangıç listeleri ve ÇSYS QR kodları
+ * da kendiliğinden kurulur; logo, KVKK ve e-posta firmanın sayfasından girilir.
  */
 export function NewTenantScreen() {
   const user = useSessionUser();
@@ -32,32 +60,44 @@ export function NewTenantScreen() {
   const router = useRouter();
 
   const [options, setOptions] = useState<ModuleOption[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  const [values, setValues] = useState<Record<FieldKey, string>>({
+    name: "",
+    slug: "",
+    firstName: "",
+    lastName: "",
+    email: "",
+  });
   /** Kısa ad elle değiştirildiyse addan otomatik üretilmez */
   const [slugEdited, setSlugEdited] = useState(false);
   const [modules, setModules] = useState<string[]>([]);
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  /** Açılmış adımlar: tik yalnız görülen ve doldurulan adıma konur */
-  const [touched, setTouched] = useState<boolean[]>([
+  /** Hatası gösterilecek alanlar (alandan çıkınca ya da adımdan ayrılınca) */
+  const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>(
+    {},
+  );
+  /** Açılmış adımlar (tik ve uyarı yalnız bunlarda) */
+  const [visited, setVisited] = useState<boolean[]>([
     true,
     false,
     false,
     false,
   ]);
+  /** Sunucunun döndüğü hatalar (alan değişince silinir) */
+  const [serverErrors, setServerErrors] = useState<
+    Partial<Record<FieldKey, string>>
+  >({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!allowed) return;
     fetchTenants()
       .then((result) => setOptions(result.modules))
       .catch((err) =>
-        setError(err instanceof Error ? err.message : "Modüller yüklenemedi."),
+        setLoadError(
+          err instanceof Error ? err.message : "Modüller yüklenemedi.",
+        ),
       );
   }, [allowed]);
 
@@ -69,58 +109,106 @@ export function NewTenantScreen() {
     );
   }
 
+  const fieldErrors: Record<FieldKey, string | null> = {
+    name: serverErrors.name ?? validateTenantName(values.name),
+    slug: serverErrors.slug ?? validateSlug(values.slug),
+    firstName:
+      serverErrors.firstName ?? validatePersonName("Ad")(values.firstName),
+    lastName:
+      serverErrors.lastName ?? validatePersonName("Soyad")(values.lastName),
+    email: serverErrors.email ?? validateEmail(values.email),
+  };
+  const shownError = (key: FieldKey) =>
+    touched[key] || serverErrors[key] ? fieldErrors[key] : null;
+  const stepFields = (index: number) =>
+    (Object.keys(STEP_OF) as FieldKey[]).filter(
+      (key) => STEP_OF[key] === index,
+    );
+  const stepValid = (index: number) =>
+    stepFields(index).every((key) => !fieldErrors[key]);
+  const allValid = STEPS.every((_, index) => stepValid(index));
   const names = new Map(
     (options ?? []).map((option) => [option.code, option.name]),
   );
-  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const valid = [
-    name.trim().length >= 2 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug),
-    true,
-    firstName.trim() !== "" && lastName.trim() !== "" && emailLooksValid,
-    true,
-  ];
-  /** Eksik adımlar (Özet'te gösterilir; hepsi tamamlanınca firma açılabilir) */
-  const missing = STEPS.map((label, index) => ({ label, index })).filter(
-    ({ index }) => !valid[index],
-  );
+
+  function set(key: FieldKey, value: string) {
+    setValues((current) => ({
+      ...current,
+      [key]: value,
+      // Kısa ad elle değiştirilmediyse addan üretilir
+      ...(key === "name" && !slugEdited ? { slug: suggestSlug(value) } : {}),
+    }));
+    setServerErrors((current) => ({
+      ...current,
+      [key]: undefined,
+      ...(key === "name" ? { slug: undefined } : {}),
+    }));
+  }
+
+  const touch = (key: FieldKey) =>
+    setTouched((current) => ({ ...current, [key]: true }));
 
   function goTo(index: number) {
     if (index === step) return;
-    setError(null);
+    // Ayrılan adımın alanlarının hatası artık görünsün
+    setTouched((current) => ({
+      ...current,
+      ...Object.fromEntries(stepFields(step).map((key) => [key, true])),
+    }));
+    setSubmitError(null);
     setStep(index);
-    setTouched((current) => current.map((value, i) => value || i === index));
+    setVisited((current) => current.map((value, i) => value || i === index));
   }
 
   async function submit() {
-    setErrors({});
-    setError(null);
+    setTouched({
+      name: true,
+      slug: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+    });
+    if (!allValid) return;
+    setSubmitError(null);
     setIsSaving(true);
     try {
       const ordered = (options ?? [])
         .map((option) => option.code)
         .filter((code) => modules.includes(code));
       const result = await createTenant({
-        name: name.trim(),
-        slug,
+        name: values.name.trim(),
+        slug: values.slug,
         modules: ordered,
         admin: {
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          email: email.trim(),
+          firstName: values.firstName.trim(),
+          lastName: values.lastName.trim(),
+          email: values.email.trim(),
         },
       });
       router.push(`/firmalar/${result.tenant.id}`);
     } catch (err) {
-      const fieldErrors = getFieldErrors(err);
-      setErrors(fieldErrors);
-      setError(err instanceof Error ? err.message : "Firma açılamadı.");
-      // Hatalı alanın olduğu adıma dön
-      if (fieldErrors["name"] || fieldErrors["slug"]) setStep(0);
-      else if (Object.keys(fieldErrors).some((key) => key.startsWith("admin.")))
-        setStep(2);
+      const fromServer = getFieldErrors(err);
+      const mapped: Partial<Record<FieldKey, string>> = {};
+      for (const [field, message] of Object.entries(fromServer)) {
+        const key = SERVER_FIELD[field];
+        if (key) mapped[key] = message;
+      }
+      setServerErrors(mapped);
+      const first = (Object.keys(mapped) as FieldKey[])[0];
+      if (first) {
+        setStep(STEP_OF[first]);
+        setSubmitError(null);
+      } else {
+        setSubmitError(err instanceof Error ? err.message : "Firma açılamadı.");
+      }
       setIsSaving(false);
     }
   }
+
+  /** Özet'te gösterilen eksikler: adım ve hata mesajı */
+  const problems = (Object.keys(fieldErrors) as FieldKey[])
+    .filter((key) => fieldErrors[key])
+    .map((key) => ({ key, step: STEP_OF[key], message: fieldErrors[key]! }));
 
   return (
     <div className="flex flex-col gap-5">
@@ -141,12 +229,11 @@ export function NewTenantScreen() {
       >
         {STEPS.map((label, index) => {
           const current = index === step;
-          // Tamamlanan adım tik alır (Özet hariç); adımlar istenen sırayla açılır
+          const isSummary = index === STEPS.length - 1;
           const done =
-            !current &&
-            index < STEPS.length - 1 &&
-            valid[index] &&
-            touched[index];
+            !current && !isSummary && visited[index] && stepValid(index);
+          const warn =
+            !current && !isSummary && visited[index] && !stepValid(index);
           return (
             <li key={label}>
               <button
@@ -157,29 +244,32 @@ export function NewTenantScreen() {
                   "flex min-h-9 items-center gap-2 rounded-lg px-1.5 text-sm",
                   current
                     ? "font-semibold text-foreground"
-                    : done
-                      ? "text-foreground"
-                      : "text-muted-foreground",
-                  !current && "hover:bg-secondary/60",
+                    : "text-muted-foreground hover:bg-secondary/60",
+                  (done || warn) && "text-foreground",
                 )}
               >
                 <span
                   className={cn(
                     "flex size-6 items-center justify-center rounded-full text-xs font-semibold",
-                    done && "bg-ring text-white",
                     current && "bg-primary text-primary-foreground",
-                    !done &&
-                      !current &&
+                    done && "bg-ring text-white",
+                    warn && "bg-destructive text-white",
+                    !current &&
+                      !done &&
+                      !warn &&
                       "border border-input text-muted-foreground",
                   )}
                 >
                   {done ? (
                     <Check className="size-3.5" aria-hidden />
+                  ) : warn ? (
+                    "!"
                   ) : (
                     index + 1
                   )}
                 </span>
                 {label}
+                {warn && <span className="sr-only"> (eksik)</span>}
               </button>
             </li>
           );
@@ -195,50 +285,63 @@ export function NewTenantScreen() {
             <h2 className="text-lg font-semibold">{STEPS[step]}</h2>
           </div>
 
-          {error && <ErrorNote>{error}</ErrorNote>}
+          {submitError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+            >
+              {submitError}
+            </p>
+          )}
 
           {step === 0 && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field
+              <FormField
                 id="tenant-name"
                 label="Firma adı"
                 required
-                error={errors["name"]}
-                hint="Menüde ve e-postalarda görünür."
+                error={shownError("name")}
+                hint="Menüde, e-postalarda ve çıktılarda görünür."
               >
-                <input
+                <TextInput
                   id="tenant-name"
-                  value={name}
-                  onChange={(event) => {
-                    setName(event.target.value);
-                    if (!slugEdited) setSlug(suggestSlug(event.target.value));
-                  }}
+                  value={values.name}
+                  maxLength={LIMITS.tenantName.max}
+                  onChange={(event) => set("name", event.target.value)}
+                  onBlur={() => touch("name")}
                   placeholder="ör. Loris"
-                  className={cn(fieldClass, "h-10 border-input")}
+                  error={shownError("name")}
+                  hasHint
+                  autoFocus
                 />
-              </Field>
-              <Field
+              </FormField>
+              <FormField
                 id="tenant-slug"
                 label="Kısa ad"
                 required
-                error={errors["slug"]}
-                hint="Küçük harf, rakam ve tire. Sonradan değişmez."
+                error={shownError("slug")}
+                hint="Küçük harf, rakam ve tire. Firmanın sabit kimliği; sonradan değişmez."
               >
-                <input
+                <TextInput
                   id="tenant-slug"
-                  value={slug}
+                  value={values.slug}
+                  maxLength={LIMITS.slug.max}
                   onChange={(event) => {
                     setSlugEdited(true);
-                    setSlug(
+                    set(
+                      "slug",
                       event.target.value
                         .toLowerCase()
                         .replace(/[^a-z0-9-]/g, ""),
                     );
                   }}
+                  onBlur={() => touch("slug")}
                   placeholder="ör. loris"
-                  className={cn(fieldClass, "h-10 border-input font-mono")}
+                  error={shownError("slug")}
+                  hasHint
+                  className="font-mono"
                 />
-              </Field>
+              </FormField>
             </div>
           )}
 
@@ -247,7 +350,7 @@ export function NewTenantScreen() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm text-muted-foreground">
                   Sözleşmedeki modülleri seçin. Ana sayfa ve Yetkilendirme her
-                  firmada açıktır.
+                  firmada açıktır; modüller sonradan da değiştirilebilir.
                 </p>
                 {options && (
                   <button
@@ -267,10 +370,15 @@ export function NewTenantScreen() {
                   </button>
                 )}
               </div>
-              {!options ? (
+              {loadError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {loadError}
+                </p>
+              ) : !options ? (
                 <p className="text-sm text-muted-foreground">Yükleniyor…</p>
               ) : (
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                <fieldset className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  <legend className="sr-only">Modüller</legend>
                   {options.map((option) => {
                     const checked = modules.includes(option.code);
                     return (
@@ -299,7 +407,7 @@ export function NewTenantScreen() {
                       </label>
                     );
                   })}
-                </div>
+                </fieldset>
               )}
             </div>
           )}
@@ -311,79 +419,92 @@ export function NewTenantScreen() {
                 açılır, ilk girişte şifresini değiştirir.
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field
+                <FormField
                   id="admin-first"
                   label="Ad"
                   required
-                  error={errors["admin.firstName"]}
+                  error={shownError("firstName")}
                 >
-                  <input
+                  <TextInput
                     id="admin-first"
-                    value={firstName}
-                    onChange={(event) => setFirstName(event.target.value)}
-                    className={cn(fieldClass, "h-10 border-input")}
+                    value={values.firstName}
+                    maxLength={LIMITS.personName.max}
+                    onChange={(event) => set("firstName", event.target.value)}
+                    onBlur={() => touch("firstName")}
+                    autoComplete="off"
+                    error={shownError("firstName")}
                   />
-                </Field>
-                <Field
+                </FormField>
+                <FormField
                   id="admin-last"
                   label="Soyad"
                   required
-                  error={errors["admin.lastName"]}
+                  error={shownError("lastName")}
                 >
-                  <input
+                  <TextInput
                     id="admin-last"
-                    value={lastName}
-                    onChange={(event) => setLastName(event.target.value)}
-                    className={cn(fieldClass, "h-10 border-input")}
+                    value={values.lastName}
+                    maxLength={LIMITS.personName.max}
+                    onChange={(event) => set("lastName", event.target.value)}
+                    onBlur={() => touch("lastName")}
+                    autoComplete="off"
+                    error={shownError("lastName")}
                   />
-                </Field>
+                </FormField>
               </div>
-              <Field
+              <FormField
                 id="admin-email"
                 label="E-posta"
                 required
-                error={errors["admin.email"]}
-                hint="Girişte kullanılır. Başka bir firmada kayıtlı olmamalı."
+                error={shownError("email")}
+                hint="Girişte kullanılır. Her kişinin e-postası bütün firmalarda tek olmalı."
               >
-                <input
+                <TextInput
                   id="admin-email"
                   type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  inputMode="email"
+                  autoComplete="off"
+                  value={values.email}
+                  maxLength={LIMITS.email.max}
+                  onChange={(event) => set("email", event.target.value)}
+                  onBlur={() => touch("email")}
                   placeholder="ad.soyad@firma.com"
-                  className={cn(fieldClass, "h-10 border-input")}
+                  error={shownError("email")}
+                  hasHint
                 />
-              </Field>
+              </FormField>
             </div>
           )}
 
           {step === 3 && (
             <div className="flex flex-col gap-4 text-sm">
-              {missing.length > 0 && (
+              {problems.length > 0 && (
                 <div className="flex flex-col gap-1.5 rounded-xl border border-warning-border bg-warning-muted px-4 py-3 text-warning">
                   <span className="font-semibold">
-                    Firmayı açmadan önce tamamlayın:
+                    Firmayı açmadan önce düzeltin:
                   </span>
-                  {missing.map((item) => (
-                    <button
-                      key={item.index}
-                      type="button"
-                      onClick={() => goTo(item.index)}
-                      className="w-fit text-left underline underline-offset-2"
-                    >
-                      {item.label}
-                      {item.index === 0
-                        ? " (firma adı ve kısa ad)"
-                        : " (ad, soyad ve geçerli bir e-posta)"}
-                    </button>
-                  ))}
+                  <ul className="flex flex-col gap-1">
+                    {problems.map((problem) => (
+                      <li key={problem.key}>
+                        <button
+                          type="button"
+                          onClick={() => goTo(problem.step)}
+                          className="text-left underline underline-offset-2"
+                        >
+                          {STEPS[problem.step]}: {problem.message}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
               <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[160px_minmax(0,1fr)_auto]">
                 <dt className="text-muted-foreground">Firma</dt>
                 <dd className="font-medium">
-                  {name.trim()} ·{" "}
-                  <span className="font-mono font-normal">{slug}</span>
+                  {values.name.trim() || "–"} ·{" "}
+                  <span className="font-mono font-normal">
+                    {values.slug || "–"}
+                  </span>
                 </dd>
                 <EditLink
                   onClick={() => goTo(0)}
@@ -392,13 +513,15 @@ export function NewTenantScreen() {
                 <dt className="text-muted-foreground">Modüller</dt>
                 <dd>
                   {modules.length === 0
-                    ? "Yok"
+                    ? "Seçilmedi"
                     : modules.map((code) => names.get(code) ?? code).join(", ")}
                 </dd>
                 <EditLink onClick={() => goTo(1)} label="Modülleri düzenle" />
                 <dt className="text-muted-foreground">İlk yönetici</dt>
                 <dd>
-                  {firstName.trim()} {lastName.trim()} · {email.trim()}
+                  {`${values.firstName.trim()} ${values.lastName.trim()}`.trim() ||
+                    "–"}{" "}
+                  · {values.email.trim() || "–"}
                 </dd>
                 <EditLink
                   onClick={() => goTo(2)}
@@ -436,7 +559,7 @@ export function NewTenantScreen() {
               <Button
                 type="button"
                 className="h-10 px-5 font-semibold"
-                disabled={isSaving || missing.length > 0}
+                disabled={isSaving || !allValid}
                 onClick={submit}
               >
                 {isSaving ? "Açılıyor…" : "Firmayı aç"}
@@ -452,13 +575,15 @@ export function NewTenantScreen() {
           <h2 className="text-base font-semibold">Özet</h2>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
             <dt className="text-muted-foreground">Firma</dt>
-            <dd className="font-medium">{name.trim() || "–"}</dd>
+            <dd className="font-medium break-words">
+              {values.name.trim() || "–"}
+            </dd>
             <dt className="text-muted-foreground">Kısa ad</dt>
-            <dd className="font-mono">{slug || "–"}</dd>
+            <dd className="font-mono">{values.slug || "–"}</dd>
             <dt className="text-muted-foreground">Modüller</dt>
             <dd>{modules.length > 0 ? `${modules.length} modül` : "–"}</dd>
             <dt className="text-muted-foreground">Yönetici</dt>
-            <dd className="break-words">{email.trim() || "–"}</dd>
+            <dd className="break-words">{values.email.trim() || "–"}</dd>
           </dl>
         </aside>
       </div>

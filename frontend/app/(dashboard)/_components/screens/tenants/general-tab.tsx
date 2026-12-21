@@ -9,6 +9,9 @@ import {
   type TenantResponse,
   type TenantSummary,
 } from "@/lib/platform";
+import { LIMITS, validateTenantName } from "@/lib/platform-validation";
+
+import { FormField, TextInput } from "./form-field";
 
 /** Firma sayfası > Genel: firma adı, bilgiler, aktif / pasif */
 export function GeneralTab({
@@ -27,7 +30,10 @@ export function GeneralTab({
   /** Pasife alma onayı açık mı */
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
+  const [touched, setTouched] = useState(false);
   const nameChanged = name.trim() !== tenant.name;
+  const localError = validateTenantName(name);
+  const shownNameError = nameError ?? (touched ? localError : null);
 
   async function save(
     input: { name?: string; isActive?: boolean },
@@ -59,39 +65,60 @@ export function GeneralTab({
       )}
 
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (nameChanged)
+          setTouched(true);
+          if (nameChanged && !localError)
             void save({ name: name.trim() }, "Firma adı kaydedildi.");
         }}
         className="flex flex-col gap-2"
       >
-        <label htmlFor="tenant-name" className="text-sm font-medium">
-          Firma adı
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <input
-            id="tenant-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            aria-invalid={nameError ? true : undefined}
-            className="h-10 min-w-0 flex-1 basis-64 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <Button
-            type="submit"
-            className="h-10 px-5 font-semibold"
-            disabled={!nameChanged || isSaving}
-          >
-            Kaydet
-          </Button>
-        </div>
-        {nameError ? (
-          <p className="text-sm text-destructive">{nameError}</p>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            Menüde, e-postalarda ve çıktılarda görünür.
-          </p>
-        )}
+        <FormField
+          id="tenant-name"
+          label="Firma adı"
+          required
+          error={shownNameError}
+          hint="Menüde, e-postalarda ve çıktılarda görünür."
+        >
+          <div className="flex flex-wrap gap-2">
+            <TextInput
+              id="tenant-name"
+              value={name}
+              maxLength={LIMITS.tenantName.max}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameError(null);
+              }}
+              onBlur={() => setTouched(true)}
+              error={shownNameError}
+              hasHint
+              className="min-w-0 flex-1 basis-64"
+            />
+            <Button
+              type="submit"
+              className="h-10 px-5 font-semibold"
+              disabled={!nameChanged || isSaving || !!localError}
+            >
+              {isSaving ? "Kaydediliyor…" : "Kaydet"}
+            </Button>
+            {nameChanged && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10 px-4"
+                disabled={isSaving}
+                onClick={() => {
+                  setName(tenant.name);
+                  setNameError(null);
+                  setTouched(false);
+                }}
+              >
+                Vazgeç
+              </Button>
+            )}
+          </div>
+        </FormField>
       </form>
 
       <dl className="grid gap-x-6 gap-y-3 border-t border-border pt-5 text-sm sm:grid-cols-[160px_minmax(0,1fr)]">

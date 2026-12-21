@@ -11,21 +11,35 @@ import {
 } from "../constants/tenant-modules.js";
 import { DISCLOSURE } from "../content/disclosure.js";
 import { AppError } from "../errors/app-error.js";
+import { isUniqueConstraintError } from "../utils/prisma-errors.js";
+import { decrypt, encrypt } from "../utils/crypto.js";
+import { explainMailError } from "../utils/mail-error.js";
+import { createMailTransport } from "../utils/mailer.js";
 import { activeDisclosure } from "./disclosure.service.js";
+import * as pdksLocations from "./pdks-locations.service.js";
 import { assignDefaultRole } from "../utils/default-role.js";
 import { HTTP_STATUS } from "../utils/http-status.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
 import { hashPassword } from "../utils/password.js";
-import { runWithoutTenant } from "../utils/tenant-context.js";
-import { createDefaultLists, type DefaultListCounts } from "../utils/tenant-defaults.js";
-import { detectSignatureImageType, readSignatureImageSize } from "../utils/signature-storage.js";
+import { runWithTenant, runWithoutTenant } from "../utils/tenant-context.js";
+import {
+    createDefaultLists,
+    type DefaultListCounts,
+} from "../utils/tenant-defaults.js";
+import {
+    detectSignatureImageType,
+    readSignatureImageSize,
+} from "../utils/signature-storage.js";
 import {
     deleteTenantLogo,
     saveTenantLogo,
     TENANT_LOGO_MAX_SIZE,
     tenantLogoUrl,
 } from "../utils/tenant-logo-storage.js";
-import { createDefaultRoles, TEMPLATE_TENANT_ID } from "../utils/tenant-roles.js";
+import {
+    createDefaultRoles,
+    TEMPLATE_TENANT_ID,
+} from "../utils/tenant-roles.js";
 
 /**
  * Koqpit'in kendi firma yönetimi (Firmalar ekranı ve `npm run tenant` komutu).
@@ -74,12 +88,19 @@ export type TenantSummary = {
     hasOwnDisclosure: boolean;
     /** ÇSYS QR kodları hazır mı (Akkaş sunucudaki kodları kullanır) */
     hasQrCodes: boolean;
+    /** Aktif QR lokasyonu sayısı; 0 ise QR ile giriş çalışmaz */
+    qrLocationCount: number;
     createdAt: string;
 };
 
 /** Firma formundaki modül seçenekleri */
 export function sellableModules() {
-    return SELLABLE_TENANT_MODULES.map((module) => ({ code: module.code, name: module.name }));
+    return SELLABLE_TENANT_MODULES.map((module) => ({
+        code: module.code,
+        name: module.name,
+        /** Modülün yetkileri: ekrandaki menü önizlemesi için */
+        permissions: [...module.permissions] as string[],
+    }));
 }
 
 const summaryInclude = {
@@ -89,14 +110,21 @@ const summaryInclude = {
         select: {
             users: true,
             disclosures: true,
+            pdksLocations: { where: { isActive: true } },
         },
     },
 } as const;
 
-type TenantWithSummary = Awaited<ReturnType<typeof findTenantsWithSummary>>[number];
+type TenantWithSummary = Awaited<
+    ReturnType<typeof findTenantsWithSummary>
+>[number];
 
 function findTenantsWithSummary(where?: { id: number }) {
-    return prisma.tenant.findMany({ where, orderBy: { id: "asc" }, include: summaryInclude });
+    return prisma.tenant.findMany({
+        where,
+        orderBy: { id: "asc" },
+        include: summaryInclude,
+    });
 }
 
 async function adminCounts(tenantIds: number[]): Promise<Map<number, number>> {
@@ -108,7 +136,10 @@ async function adminCounts(tenantIds: number[]): Promise<Map<number, number>> {
     return new Map(rows.map((row) => [row.tenantId, row._count._all]));
 }
 
-function toSummary(tenant: TenantWithSummary, admins: Map<number, number>): TenantSummary {
+function toSummary(
+    tenant: TenantWithSummary,
+    admins: Map<number, number>,
+): TenantSummary {
     const isPlatform = tenant.id === PLATFORM_TENANT_ID;
     return {
         id: tenant.id,
@@ -123,9 +154,16 @@ function toSummary(tenant: TenantWithSummary, admins: Map<number, number>): Tena
         ),
         logoUrl: tenantLogoUrl(tenant.logoFile),
         mail: tenant.mailSettings ? "own" : isPlatform ? "server" : null,
-        hasKvkkInfo: Boolean(tenant.legalName && tenant.legalAddress && tenant.kvkkEmail),
+        hasKvkkInfo: Boolean(
+            tenant.legalName && tenant.legalAddress && tenant.kvkkEmail,
+        ),
         hasOwnDisclosure: tenant._count.disclosures > 0,
-        hasQrCodes: isPlatform || Boolean(tenant.pdksQrInCode && tenant.pdksQrOutCode),
+        hasQrCodes:
+            isPlatform || Boolean(tenant.pdksQrInCode && tenant.pdksQrOutCode),
+        // Akkaş'ta hiç lokasyon yoksa sunucudaki (.env) ofis konumları geçerli
+        qrLocationCount:
+            tenant._count.pdksLocations ||
+            (isPlatform ? pdksLocations.envOfficeAreas().length : 0),
         createdAt: tenant.createdAt.toISOString(),
     };
 }
@@ -144,7 +182,10 @@ export async function getTenant(id: number): Promise<TenantSummary> {
     return runWithoutTenant(async () => {
         const [tenant] = await findTenantsWithSummary({ id });
         if (!tenant) {
-            throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
         }
         return toSummary(tenant, await adminCounts([tenant.id]));
     });
@@ -170,7 +211,9 @@ export type CreateTenantResult = {
  * başlangıç listeleri ve (verildiyse) ilk yönetici. Yönetici sunucudaki
  * başlangıç şifresiyle açılır ve ilk girişte şifresini değiştirir.
  */
-export async function createTenant(input: CreateTenantInput): Promise<CreateTenantResult> {
+export async function createTenant(
+    input: CreateTenantInput,
+): Promise<CreateTenantResult> {
     return runWithoutTenant(async () => {
         const slug = input.slug.trim().toLowerCase();
         const name = input.name.trim();
@@ -178,29 +221,49 @@ export async function createTenant(input: CreateTenantInput): Promise<CreateTena
         const adminEmail = input.admin ? normalizeEmail(input.admin.email) : null;
 
         // Önce bütün kontroller: yarım kalmış firma açılmasın
-        if (await prisma.tenant.findUnique({ where: { slug }, select: { id: true } })) {
-            throw conflict(`"${slug}" kısa adlı bir firma zaten var.`, "slug", "TENANT_SLUG_TAKEN");
+        if (
+            await prisma.tenant.findUnique({ where: { slug }, select: { id: true } })
+        ) {
+            throw conflict(
+                `"${slug}" kısa adlı bir firma zaten var.`,
+                "slug",
+                "TENANT_SLUG_TAKEN",
+            );
         }
         if (adminEmail) await assertEmailFree(adminEmail, "admin.email");
         if (input.admin) initialPassword();
 
-        const tenant = await prisma.tenant.create({
-            data: {
-                slug,
-                name,
-                modules: { create: modules.map((moduleCode) => ({ moduleCode })) },
-                pdksQrInCode: newQrCode(slug, "giris"),
-                pdksQrOutCode: newQrCode(slug, "cikis"),
-            },
-            select: { id: true, slug: true, name: true },
-        });
+        const tenant = await prisma.tenant
+            .create({
+                data: {
+                    slug,
+                    name,
+                    modules: { create: modules.map((moduleCode) => ({ moduleCode })) },
+                    pdksQrInCode: newQrCode(slug, "giris"),
+                    pdksQrOutCode: newQrCode(slug, "cikis"),
+                },
+                select: { id: true, slug: true, name: true },
+            })
+            .catch((error: unknown) => {
+                // Aynı anda aynı kısa adla iki firma açılırsa
+                if (isUniqueConstraintError(error)) {
+                    throw conflict(
+                        `"${slug}" kısa adlı bir firma zaten var.`,
+                        "slug",
+                        "TENANT_SLUG_TAKEN",
+                    );
+                }
+                throw error;
+            });
 
         // Admin (bütün yetkiler) ve Çalışan (yetkilerini firmanın Admin'i seçer)
         const roleCount = await createDefaultRoles(tenant.id);
         // Ziyaret amaçları, kargo firmaları, paket türleri, demirbaş kategorileri
         const lists = await createDefaultLists(tenant.id);
 
-        const admin = input.admin ? await createAdminUser(tenant.id, input.admin) : null;
+        const admin = input.admin
+            ? await createAdminUser(tenant.id, input.admin)
+            : null;
 
         return { tenant, roleCount, lists, admin };
     });
@@ -211,40 +274,60 @@ export async function createTenant(input: CreateTenantInput): Promise<CreateTena
  * modülüne dokunulmaz). Yeni açılan modüllerin sayfaları firmanın Admin
  * rolüne eklenir; kapatılan modülün verisi silinmez, yalnız gizlenir.
  */
-export async function updateTenantModules(id: number, modules: TenantModuleCode[]): Promise<TenantSummary> {
+export async function updateTenantModules(
+    id: number,
+    modules: TenantModuleCode[],
+): Promise<TenantSummary> {
     await runWithoutTenant(async () => {
         const tenant = await prisma.tenant.findUnique({
             where: { id },
             select: { id: true, modules: { select: { moduleCode: true } } },
         });
         if (!tenant) {
-            throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
         }
 
         const wanted = new Set<string>(modules);
         const before = tenant.modules.map((item) => item.moduleCode);
-        const added = SELLABLE_TENANT_MODULE_CODES.filter((code) => wanted.has(code) && !before.includes(code));
-        const removed = before.filter((code) => isSellableTenantModuleCode(code) && !wanted.has(code));
+        const added = SELLABLE_TENANT_MODULE_CODES.filter(
+            (code) => wanted.has(code) && !before.includes(code),
+        );
+        const removed = before.filter(
+            (code) => isSellableTenantModuleCode(code) && !wanted.has(code),
+        );
 
         // Yeni açılan modüllerin sayfaları Admin'e (çalışan sayfaları hariç)
-        const admin = await prisma.role.findFirst({ where: { tenantId: id, isSystem: true }, select: { id: true } });
-        const adminPermissions = TENANT_MODULES.filter((module) => (added as string[]).includes(module.code))
+        const admin = await prisma.role.findFirst({
+            where: { tenantId: id, isSystem: true },
+            select: { id: true },
+        });
+        const adminPermissions = TENANT_MODULES.filter((module) =>
+            (added as string[]).includes(module.code),
+        )
             .flatMap((module) => [...module.permissions])
             .filter((permission) => ADMIN_PERMISSIONS.includes(permission));
 
         await prisma.$transaction([
-            prisma.tenantModule.deleteMany({ where: { tenantId: id, moduleCode: { in: removed } } }),
+            prisma.tenantModule.deleteMany({
+                where: { tenantId: id, moduleCode: { in: removed } },
+            }),
             prisma.tenantModule.createMany({
                 data: added.map((moduleCode) => ({ tenantId: id, moduleCode })),
                 skipDuplicates: true,
             }),
             ...(admin && adminPermissions.length > 0
                 ? [
-                      prisma.rolePermission.createMany({
-                          data: adminPermissions.map((permission) => ({ roleId: admin.id, permission })),
-                          skipDuplicates: true,
-                      }),
-                  ]
+                    prisma.rolePermission.createMany({
+                        data: adminPermissions.map((permission) => ({
+                            roleId: admin.id,
+                            permission,
+                        })),
+                        skipDuplicates: true,
+                    }),
+                ]
                 : []),
         ]);
     });
@@ -258,11 +341,20 @@ export type UpdateTenantInput = { name?: string; isActive?: boolean };
  * firmada kimse giriş yapamaz (veri silinmez). Firmaları yöneten firma
  * (Akkaş) pasife alınamaz: Firmalar ekranına giren kalmazdı.
  */
-export async function updateTenant(id: number, input: UpdateTenantInput): Promise<TenantSummary> {
+export async function updateTenant(
+    id: number,
+    input: UpdateTenantInput,
+): Promise<TenantSummary> {
     await runWithoutTenant(async () => {
-        const tenant = await prisma.tenant.findUnique({ where: { id }, select: { id: true } });
+        const tenant = await prisma.tenant.findUnique({
+            where: { id },
+            select: { id: true },
+        });
         if (!tenant) {
-            throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
         }
         if (input.isActive === false && id === PLATFORM_TENANT_ID) {
             throw new AppError("Firmaları yöneten firma pasife alınamaz.", {
@@ -299,17 +391,22 @@ export type AdminInput = { firstName: string; lastName: string; email: string };
 function initialPassword(): string {
     const value = process.env.INITIAL_PASSWORD;
     if (!value || value.length < 8) {
-        throw new AppError("Sunucuda başlangıç şifresi (INITIAL_PASSWORD) tanımlı değil.", {
-            statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
-            code: "INITIAL_PASSWORD_MISSING",
-        });
+        throw new AppError(
+            "Sunucuda başlangıç şifresi (INITIAL_PASSWORD) tanımlı değil.",
+            {
+                statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+                code: "INITIAL_PASSWORD_MISSING",
+            },
+        );
     }
     return value;
 }
 
 /** Her kişinin e-postası bütün firmalarda tek olmalı */
 async function assertEmailFree(email: string, field = "email"): Promise<void> {
-    if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+    if (
+        await prisma.user.findUnique({ where: { email }, select: { id: true } })
+    ) {
         throw conflict(
             "Bu e-posta adresi başka bir kişide kayıtlı. Her kişinin e-postası tek olmalı.",
             field,
@@ -319,28 +416,48 @@ async function assertEmailFree(email: string, field = "email"): Promise<void> {
 }
 
 /** Firmaya yönetici (Admin) açar: başlangıç şifresiyle, ilk girişte şifresini değiştirir */
-async function createAdminUser(tenantId: number, input: AdminInput): Promise<{ id: number; email: string }> {
+async function createAdminUser(
+    tenantId: number,
+    input: AdminInput,
+): Promise<{ id: number; email: string }> {
     const email = normalizeEmail(input.email);
     await assertEmailFree(email);
-    const user = await prisma.user.create({
-        data: {
-            tenant: { connect: { id: tenantId } },
-            firstName: input.firstName.trim(),
-            lastName: input.lastName.trim(),
-            email,
-            passwordHash: await hashPassword(initialPassword()),
-            role: "ADMIN",
-            mustChangePassword: true,
-        },
-        select: { id: true, email: true, role: true },
-    });
+    const user = await prisma.user
+        .create({
+            data: {
+                tenant: { connect: { id: tenantId } },
+                firstName: input.firstName.trim(),
+                lastName: input.lastName.trim(),
+                email,
+                passwordHash: await hashPassword(initialPassword()),
+                role: "ADMIN",
+                mustChangePassword: true,
+            },
+            select: { id: true, email: true, role: true },
+        })
+        .catch((error: unknown) => {
+            // Aynı anda aynı e-postayla iki kişi açılırsa
+            if (isUniqueConstraintError(error)) {
+                throw conflict(
+                    "Bu e-posta adresi başka bir kişide kayıtlı. Her kişinin e-postası tek olmalı.",
+                    "email",
+                    "EMAIL_TAKEN",
+                );
+            }
+            throw error;
+        });
     await assignDefaultRole(user.id, user.role);
     return { id: user.id, email: user.email };
 }
 
 async function assertTenantExists(id: number): Promise<void> {
-    if (!(await prisma.tenant.findUnique({ where: { id }, select: { id: true } }))) {
-        throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+    if (
+        !(await prisma.tenant.findUnique({ where: { id }, select: { id: true } }))
+    ) {
+        throw new AppError("Firma bulunamadı.", {
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: "TENANT_NOT_FOUND",
+        });
     }
 }
 
@@ -364,7 +481,10 @@ export async function listTenantAdmins(id: number): Promise<TenantAdmin[]> {
 }
 
 /** Firmaya yeni yönetici ekler */
-export async function addTenantAdmin(id: number, input: AdminInput): Promise<TenantAdmin[]> {
+export async function addTenantAdmin(
+    id: number,
+    input: AdminInput,
+): Promise<TenantAdmin[]> {
     await runWithoutTenant(async () => {
         await assertTenantExists(id);
         await createAdminUser(id, input);
@@ -382,10 +502,13 @@ export async function resetTenantAdminPassword(
     actorId: number,
 ): Promise<TenantAdmin[]> {
     if (userId === actorId) {
-        throw new AppError("Kendi şifrenizi buradan sıfırlayamazsınız, şifre değiştirme ekranını kullanın.", {
-            statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-            code: "CANNOT_RESET_OWN_PASSWORD",
-        });
+        throw new AppError(
+            "Kendi şifrenizi buradan sıfırlayamazsınız, şifre değiştirme ekranını kullanın.",
+            {
+                statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+                code: "CANNOT_RESET_OWN_PASSWORD",
+            },
+        );
     }
     await runWithoutTenant(async () => {
         const user = await prisma.user.findFirst({
@@ -393,13 +516,20 @@ export async function resetTenantAdminPassword(
             select: { id: true },
         });
         if (!user) {
-            throw new AppError("Yönetici bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "USER_NOT_FOUND" });
+            throw new AppError("Yönetici bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "USER_NOT_FOUND",
+            });
         }
         const passwordHash = await hashPassword(initialPassword());
         await prisma.$transaction([
             prisma.user.update({
                 where: { id: userId },
-                data: { passwordHash, mustChangePassword: true, passwordChangedAt: null },
+                data: {
+                    passwordHash,
+                    mustChangePassword: true,
+                    passwordChangedAt: null,
+                },
             }),
             prisma.authSession.updateMany({
                 where: { userId, revokedAt: null },
@@ -413,7 +543,10 @@ export async function resetTenantAdminPassword(
 /* ---------- Logo ---------- */
 
 function invalidLogo(message: string, code: string): AppError {
-    return new AppError(message, { statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY, code });
+    return new AppError(message, {
+        statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        code,
+    });
 }
 
 /**
@@ -424,36 +557,71 @@ function invalidLogo(message: string, code: string): AppError {
 export async function setTenantLogo(
     id: number,
     buffer: Buffer,
-): Promise<{ tenant: TenantSummary; width: number | null; height: number | null; type: "png" | "jpg" }> {
+): Promise<{
+    tenant: TenantSummary;
+    width: number | null;
+    height: number | null;
+    type: "png" | "jpg";
+}> {
     if (buffer.length > TENANT_LOGO_MAX_SIZE) {
-        throw invalidLogo("Logo en fazla 1 MB olabilir. Daha küçük bir dosya isteyin ya da küçültün.", "FILE_TOO_LARGE");
+        throw invalidLogo(
+            "Logo en fazla 1 MB olabilir. Daha küçük bir dosya isteyin ya da küçültün.",
+            "FILE_TOO_LARGE",
+        );
     }
     const type = detectSignatureImageType(buffer);
-    if (!type) throw invalidLogo("Logo PNG ya da JPG olmalı (SVG, PDF kabul edilmez).", "INVALID_FILE_TYPE");
+    if (!type)
+        throw invalidLogo(
+            "Logo PNG ya da JPG olmalı (SVG, PDF kabul edilmez).",
+            "INVALID_FILE_TYPE",
+        );
     const size = readSignatureImageSize(buffer, type);
     // Menüde en fazla 36 piksel yüksek durur; bundan çok küçüğü bulanık görünür
     if (size && (size.width < 40 || size.height < 16)) {
-        throw invalidLogo(`Logo çok küçük (${size.width}×${size.height}). En az 40×16 piksel olmalı.`, "IMAGE_TOO_SMALL");
+        throw invalidLogo(
+            `Logo çok küçük (${size.width}×${size.height}). En az 40×16 piksel olmalı.`,
+            "IMAGE_TOO_SMALL",
+        );
     }
 
     await runWithoutTenant(async () => {
-        const tenant = await prisma.tenant.findUnique({ where: { id }, select: { logoFile: true } });
+        const tenant = await prisma.tenant.findUnique({
+            where: { id },
+            select: { logoFile: true },
+        });
         if (!tenant) {
-            throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
         }
         const storedName = await saveTenantLogo(buffer, type);
-        await prisma.tenant.update({ where: { id }, data: { logoFile: storedName } });
+        await prisma.tenant.update({
+            where: { id },
+            data: { logoFile: storedName },
+        });
         await deleteTenantLogo(tenant.logoFile);
     });
-    return { tenant: await getTenant(id), width: size?.width ?? null, height: size?.height ?? null, type };
+    return {
+        tenant: await getTenant(id),
+        width: size?.width ?? null,
+        height: size?.height ?? null,
+        type,
+    };
 }
 
 /** Firma logosunu kaldırır; menüde yine firma adı yazar */
 export async function removeTenantLogo(id: number): Promise<TenantSummary> {
     await runWithoutTenant(async () => {
-        const tenant = await prisma.tenant.findUnique({ where: { id }, select: { logoFile: true } });
+        const tenant = await prisma.tenant.findUnique({
+            where: { id },
+            select: { logoFile: true },
+        });
         if (!tenant) {
-            throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
         }
         if (!tenant.logoFile) return;
         await prisma.tenant.update({ where: { id }, data: { logoFile: null } });
@@ -486,7 +654,10 @@ export async function getTenantKvkk(id: number): Promise<TenantKvkk> {
             select: { legalName: true, legalAddress: true, kvkkEmail: true },
         });
         if (!tenant) {
-            throw new AppError("Firma bulunamadı.", { statusCode: HTTP_STATUS.NOT_FOUND, code: "TENANT_NOT_FOUND" });
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
         }
         const own = await prisma.tenantDisclosure.findMany({
             where: { tenantId: id },
@@ -497,15 +668,20 @@ export async function getTenantKvkk(id: number): Promise<TenantKvkk> {
         const source: TenantKvkk["source"] = !shown
             ? null
             : own.length > 0
-              ? "own"
-              : id === PLATFORM_TENANT_ID && shown.version === DISCLOSURE.version
-                ? "platform"
-                : "template";
+                ? "own"
+                : id === PLATFORM_TENANT_ID && shown.version === DISCLOSURE.version
+                    ? "platform"
+                    : "template";
         return {
             ...tenant,
             source,
-            shown: shown ? { version: shown.version, title: shown.title, body: shown.body } : null,
-            ownVersions: own.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() })),
+            shown: shown
+                ? { version: shown.version, title: shown.title, body: shown.body }
+                : null,
+            ownVersions: own.map((item) => ({
+                ...item,
+                createdAt: item.createdAt.toISOString(),
+            })),
         };
     });
 }
@@ -537,24 +713,315 @@ export async function publishTenantDisclosure(
     id: number,
     input: { title: string; body: string },
 ): Promise<TenantKvkk> {
-    const body = input.body.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
+    const body = input.body
+        .replace(/^\uFEFF/, "")
+        .replace(/\r\n/g, "\n")
+        .trim();
     if (body.length < 200) {
-        throw new AppError("Metin çok kısa görünüyor; metnin tamamını yapıştırdığınızdan emin olun.", {
-            statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
-            code: "DISCLOSURE_TOO_SHORT",
-            errors: [{ field: "body", message: "Metin en az 200 karakter olmalı." }],
-        });
+        throw new AppError(
+            "Metin çok kısa görünüyor; metnin tamamını yapıştırdığınızdan emin olun.",
+            {
+                statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+                code: "DISCLOSURE_TOO_SHORT",
+                errors: [
+                    { field: "body", message: "Metin en az 200 karakter olmalı." },
+                ],
+            },
+        );
     }
     await runWithoutTenant(async () => {
         await assertTenantExists(id);
         // Sürüm: bugünün tarihi + o gün kaçıncı yükleme olduğu (ör. 2026-12-17.1)
-        const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+        const today = new Date().toLocaleDateString("sv-SE", {
+            timeZone: "Europe/Istanbul",
+        });
         const sameDay = await prisma.tenantDisclosure.count({
             where: { tenantId: id, version: { startsWith: `${today}.` } },
         });
         await prisma.tenantDisclosure.create({
-            data: { tenantId: id, version: `${today}.${sameDay + 1}`, title: input.title.trim(), body },
+            data: {
+                tenantId: id,
+                version: `${today}.${sameDay + 1}`,
+                title: input.title.trim(),
+                body,
+            },
         });
     });
     return getTenantKvkk(id);
+}
+
+/* ---------- E-posta (SMTP) ---------- */
+
+export type TenantMail = {
+    /** Firmanın kendi mail ayarı kayıtlı mı */
+    configured: boolean;
+    /** Ayar yoksa: Akkaş sunucudaki ortak ayarı kullanır, diğer firmalardan e-posta gitmez */
+    usesServer: boolean;
+    host: string | null;
+    port: number | null;
+    /** "ssl": baştan şifreli (465), "starttls": 587 / 25 / 2525 */
+    security: "ssl" | "starttls" | null;
+    username: string | null;
+    /** Şifre kayıtlı mı (şifrenin kendisi hiçbir zaman gönderilmez) */
+    hasPassword: boolean;
+    fromName: string | null;
+    fromAddress: string | null;
+    updatedAt: string | null;
+};
+
+export type TenantMailInput = {
+    host: string;
+    port: number;
+    security: "ssl" | "starttls";
+    /** false: kimlik doğrulamasız sunucu (kullanıcı adı / şifre gönderilmez) */
+    auth: boolean;
+    username?: string | null;
+    /** Boşsa ve kullanıcı adı aynıysa kayıtlı şifre kalır */
+    password?: string | null;
+    fromName: string;
+    fromAddress: string;
+};
+
+export async function getTenantMail(id: number): Promise<TenantMail> {
+    return runWithoutTenant(async () => {
+        await assertTenantExists(id);
+        const settings = await prisma.tenantMailSettings.findUnique({
+            where: { tenantId: id },
+        });
+        return {
+            configured: Boolean(settings),
+            usesServer: !settings && id === PLATFORM_TENANT_ID,
+            host: settings?.host ?? null,
+            port: settings?.port ?? null,
+            security: settings ? (settings.secure ? "ssl" : "starttls") : null,
+            username: settings?.username ?? null,
+            hasPassword: Boolean(settings?.passwordEnc),
+            fromName: settings?.fromName ?? null,
+            fromAddress: settings?.fromAddress ?? null,
+            updatedAt: settings?.updatedAt.toISOString() ?? null,
+        };
+    });
+}
+
+/** Mail ayarını kaydeder. Şifre şifrelenerek saklanır (PERSONNEL_ENCRYPTION_KEY). */
+export async function saveTenantMail(
+    id: number,
+    input: TenantMailInput,
+): Promise<TenantMail> {
+    await runWithoutTenant(async () => {
+        await assertTenantExists(id);
+        const existing = await prisma.tenantMailSettings.findUnique({
+            where: { tenantId: id },
+        });
+        const fromAddress = input.fromAddress.trim().toLowerCase();
+        const username = input.auth ? input.username?.trim() || fromAddress : null;
+
+        let passwordEnc: string | null = null;
+        if (username) {
+            const password = input.password ?? "";
+            if (password) {
+                passwordEnc = encrypt(password);
+            } else if (existing?.passwordEnc && existing.username === username) {
+                passwordEnc = existing.passwordEnc;
+            } else {
+                throw new AppError("Şifre girilmedi.", {
+                    statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+                    code: "VALIDATION_ERROR",
+                    errors: [{ field: "password", message: "Şifre zorunlu." }],
+                });
+            }
+        }
+
+        const data = {
+            host: input.host.trim().toLowerCase(),
+            port: input.port,
+            secure: input.security === "ssl",
+            username,
+            passwordEnc,
+            fromName: input.fromName.trim(),
+            fromAddress,
+        };
+        await prisma.tenantMailSettings.upsert({
+            where: { tenantId: id },
+            create: { tenantId: id, ...data },
+            update: data,
+        });
+    });
+    return getTenantMail(id);
+}
+
+/** Mail ayarını siler: firmadan e-posta gitmez (Akkaş sunucu ayarına döner) */
+export async function removeTenantMail(id: number): Promise<TenantMail> {
+    await runWithoutTenant(async () => {
+        await assertTenantExists(id);
+        await prisma.tenantMailSettings.deleteMany({ where: { tenantId: id } });
+    });
+    return getTenantMail(id);
+}
+
+/** Kayıtlı ayarla deneme e-postası gönderir; olmazsa anlaşılır bir hata döner */
+export async function sendTenantTestMail(
+    id: number,
+    to: string,
+): Promise<void> {
+    const { settings, tenantName } = await runWithoutTenant(async () => {
+        const tenant = await prisma.tenant.findUnique({
+            where: { id },
+            select: { name: true },
+        });
+        if (!tenant) {
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
+        }
+        return {
+            tenantName: tenant.name,
+            settings: await prisma.tenantMailSettings.findUnique({
+                where: { tenantId: id },
+            }),
+        };
+    });
+    if (!settings) {
+        throw new AppError("Önce mail ayarını kaydedin.", {
+            statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+            code: "MAIL_NOT_CONFIGURED",
+        });
+    }
+
+    const transporter = createMailTransport({
+        host: settings.host,
+        port: settings.port,
+        secure: settings.secure,
+        username: settings.username,
+        password: settings.passwordEnc ? decrypt(settings.passwordEnc) : null,
+    });
+    try {
+        await transporter.verify();
+        await transporter.sendMail({
+            from: { name: settings.fromName, address: settings.fromAddress },
+            to,
+            subject: `Koqpit · ${tenantName} test e-postası`,
+            text: `Bu bir deneme e-postasıdır. ${tenantName} firmasının Koqpit e-posta ayarı çalışıyor.`,
+        });
+    } catch (error) {
+        throw new AppError(
+            `Test e-postası gönderilemedi: ${explainMailError(error)}`,
+            {
+                statusCode: HTTP_STATUS.UNPROCESSABLE_ENTITY,
+                code: "MAIL_TEST_FAILED",
+            },
+        );
+    } finally {
+        transporter.close();
+    }
+}
+
+/* ---------- ÇSYS QR kodları ---------- */
+
+export type TenantQr = {
+    /** QR'ların içindeki yazı; okutulunca giriş / çıkış sayılır */
+    inCode: string | null;
+    outCode: string | null;
+    /** Akkaş: firmaya özel kod üretilmemiş, sunucudaki (.env) kodlar geçerli */
+    usesServerCodes: boolean;
+};
+
+export async function getTenantQr(id: number): Promise<TenantQr> {
+    return runWithoutTenant(async () => {
+        const tenant = await prisma.tenant.findUnique({
+            where: { id },
+            select: {
+                pdksQrInCode: true,
+                pdksQrOutCode: true,
+            },
+        });
+        if (!tenant) {
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
+        }
+        // pdks.service.ts ile aynı kural: Akkaş'ta kod yoksa sunucu kodları geçerli
+        const usesServerCodes = id === PLATFORM_TENANT_ID && !tenant.pdksQrInCode;
+        return {
+            inCode:
+                (usesServerCodes
+                    ? process.env.PDKS_QR_CODE
+                    : tenant.pdksQrInCode
+                )?.trim() || null,
+            outCode:
+                (usesServerCodes
+                    ? process.env.PDKS_QR_OUT_CODE
+                    : tenant.pdksQrOutCode
+                )?.trim() || null,
+            usesServerCodes,
+        };
+    });
+}
+
+/**
+ * Yeni giriş / çıkış kodları üretir. Eski basılı QR'lar artık çalışmaz:
+ * yalnız QR'lar kaybolunca ya da başkasının eline geçince kullanılır.
+ */
+export async function renewTenantQr(id: number): Promise<TenantQr> {
+    await runWithoutTenant(async () => {
+        const tenant = await prisma.tenant.findUnique({
+            where: { id },
+            select: { slug: true },
+        });
+        if (!tenant) {
+            throw new AppError("Firma bulunamadı.", {
+                statusCode: HTTP_STATUS.NOT_FOUND,
+                code: "TENANT_NOT_FOUND",
+            });
+        }
+        await prisma.tenant.update({
+            where: { id },
+            data: {
+                pdksQrInCode: newQrCode(tenant.slug, "giris"),
+                pdksQrOutCode: newQrCode(tenant.slug, "cikis"),
+            },
+        });
+    });
+    return getTenantQr(id);
+}
+
+/* ---------- ÇSYS QR lokasyonları (firmanın yerine) ---------- */
+
+/**
+ * Firma QR lokasyonlarını beceremezse biz onun yerine gireriz. Firmanın kendi
+ * Hesap Yönetimi › QR Lokasyonları sayfasıyla aynı kayıtlar ve aynı kurallar:
+ * işlem o firmanın bağlamında çalışır, başka firmanın kaydına dokunulamaz.
+ */
+async function inTenant<T>(id: number, action: () => Promise<T>): Promise<T> {
+    await runWithoutTenant(() => assertTenantExists(id));
+    // Prisma sorgusu await edilince çalışır; await bu bağlamın içinde olmalı,
+    // yoksa sorgu isteğin kendi firmasında (Akkaş) çalışır
+    return runWithTenant(id, async () => await action());
+}
+
+export function listTenantLocations(id: number) {
+    return inTenant(id, () => pdksLocations.listLocations());
+}
+
+export function createTenantLocation(id: number, body: unknown) {
+    return inTenant(id, () => pdksLocations.createLocation(body));
+}
+
+export function updateTenantLocation(
+    id: number,
+    locationId: unknown,
+    body: unknown,
+) {
+    return inTenant(id, () => pdksLocations.updateLocation(locationId, body));
+}
+
+export function deleteTenantLocation(id: number, locationId: unknown) {
+    return inTenant(id, () => pdksLocations.deleteLocation(locationId));
+}
+
+/** Akkaş: sunucudaki (.env) ofis konumlarını listeye aktarır */
+export function importTenantEnvOffices(id: number) {
+    return inTenant(id, () => pdksLocations.importEnvOffices());
 }
