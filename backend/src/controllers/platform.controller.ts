@@ -46,7 +46,7 @@ export class PlatformController {
   getTenant = handle(async (req, res) => {
     res.status(HTTP_STATUS.OK).json({
       tenant: await this.service.getTenant(idOf(req)),
-      modules: this.service.sellableModules(),
+      modules: this.service.moduleOptions(idOf(req)),
     });
   });
 
@@ -57,7 +57,7 @@ export class PlatformController {
         idOf(req),
         req.body as UpdateTenantBody,
       ),
-      modules: this.service.sellableModules(),
+      modules: this.service.moduleOptions(idOf(req)),
     });
   });
 
@@ -65,7 +65,7 @@ export class PlatformController {
     const { modules } = req.body as UpdateTenantModulesBody;
     res.status(HTTP_STATUS.OK).json({
       tenant: await this.service.updateTenantModules(idOf(req), modules),
-      modules: this.service.sellableModules(),
+      modules: this.service.moduleOptions(idOf(req)),
     });
   });
 
@@ -117,13 +117,13 @@ export class PlatformController {
     );
     res
       .status(HTTP_STATUS.OK)
-      .json({ ...result, modules: this.service.sellableModules() });
+      .json({ ...result, modules: this.service.moduleOptions(idOf(req)) });
   });
 
   removeLogo = handle(async (req, res) => {
     res.status(HTTP_STATUS.OK).json({
       tenant: await this.service.removeTenantLogo(idOf(req)),
-      modules: this.service.sellableModules(),
+      modules: this.service.moduleOptions(idOf(req)),
     });
   });
 

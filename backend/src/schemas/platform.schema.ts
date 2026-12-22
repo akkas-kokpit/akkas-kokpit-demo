@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   isSellableTenantModuleCode,
+  isTenantModuleCode,
   type TenantModuleCode,
 } from "../constants/tenant-modules.js";
 import { TENANT_SLUG_PATTERN } from "../services/platform-tenant.service.js";
@@ -70,7 +71,7 @@ export const updateTenantModulesSchema = z.object({
     modules: z
       .array(z.string())
       .refine(
-        (codes) => codes.every(isSellableTenantModuleCode),
+        (codes) => codes.every(isTenantModuleCode),
         "Bilinmeyen modül seçildi.",
       )
       .transform((codes) => codes as TenantModuleCode[]),

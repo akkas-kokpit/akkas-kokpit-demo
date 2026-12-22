@@ -28,6 +28,8 @@ export type ModuleOption = {
   name: string;
   /** Modülün yetkileri (menü önizlemesi için) */
   permissions: string[];
+  /** Kapatılamaz (Akkaş'ta Koqpit Firma Yönetimi) */
+  locked: boolean;
 };
 
 /**

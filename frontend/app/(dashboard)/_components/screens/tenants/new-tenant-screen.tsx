@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 
 import { hasPermission } from "@/app/(dashboard)/_lib/permissions";
 import { FormField, TextInput } from "./form-field";
+import { MenuPreview } from "./menu-preview";
 
 const STEPS = ["Firma bilgisi", "Modüller", "İlk yönetici", "Özet"] as const;
 
@@ -568,24 +569,36 @@ export function NewTenantScreen() {
           </div>
         </section>
 
-        <aside
-          aria-label="Özet"
-          className="flex w-full flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-sm sm:w-72"
-        >
-          <h2 className="text-base font-semibold">Özet</h2>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
-            <dt className="text-muted-foreground">Firma</dt>
-            <dd className="font-medium break-words">
-              {values.name.trim() || "–"}
-            </dd>
-            <dt className="text-muted-foreground">Kısa ad</dt>
-            <dd className="font-mono">{values.slug || "–"}</dd>
-            <dt className="text-muted-foreground">Modüller</dt>
-            <dd>{modules.length > 0 ? `${modules.length} modül` : "–"}</dd>
-            <dt className="text-muted-foreground">Yönetici</dt>
-            <dd className="break-words">{values.email.trim() || "–"}</dd>
-          </dl>
-        </aside>
+        <div className="flex w-full flex-col gap-4 sm:w-72">
+          <aside
+            aria-label="Özet"
+            className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-sm"
+          >
+            <h2 className="text-base font-semibold">Özet</h2>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
+              <dt className="text-muted-foreground">Firma</dt>
+              <dd className="font-medium break-words">
+                {values.name.trim() || "–"}
+              </dd>
+              <dt className="text-muted-foreground">Kısa ad</dt>
+              <dd className="font-mono">{values.slug || "–"}</dd>
+              <dt className="text-muted-foreground">Modüller</dt>
+              <dd>{modules.length > 0 ? `${modules.length} modül` : "–"}</dd>
+              <dt className="text-muted-foreground">Yönetici</dt>
+              <dd className="break-words">{values.email.trim() || "–"}</dd>
+            </dl>
+          </aside>
+
+          {/* Seçilen modüllere göre firmanın yöneticisinin menüsü; her adımda görünür */}
+          {options && (
+            <MenuPreview
+              tenantName={values.name.trim()}
+              options={options}
+              selected={modules}
+              className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5"
+            />
+          )}
+        </div>
       </div>
     </div>
   );

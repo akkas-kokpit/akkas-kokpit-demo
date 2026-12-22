@@ -77,7 +77,10 @@ export type TenantSummary = {
     userCount: number;
     /** Admin rolündeki kişi sayısı */
     adminCount: number;
-    /** Açık modüller (satılanlar; Koqpit'in kendi modülü hariç) */
+    /**
+     * Açık modüller. Diğer firmalarda yalnız satılanlar; Akkaş'ta (operasyon)
+     * satılmayanlar da (Tahsilat, Akkaş İSG, Firma Yönetimi)
+     */
     modules: TenantModuleCode[];
     logoUrl: string | null;
     /** "own": firmanın kendi SMTP'si, "server": sunucu .env (Akkaş), null: girilmedi (e-posta gitmez) */
@@ -100,7 +103,34 @@ export function sellableModules() {
         name: module.name,
         /** Modülün yetkileri: ekrandaki menü önizlemesi için */
         permissions: [...module.permissions] as string[],
+        locked: false,
     }));
+}
+
+/** Koqpit'in kendi modülü: Akkaş'ta kapatılırsa Firmalar ekranına kimse giremez */
+const PLATFORM_MODULE_CODE: TenantModuleCode = "platform";
+
+/**
+ * Firma sayfasındaki modül seçenekleri. Akkaş (operasyon) bütün modülleri görür
+ * ve açıp kapatır; satılmayanlar (Tahsilat, Akkaş İSG) diğer firmalarda hiç çıkmaz.
+ */
+export function moduleOptions(id: number) {
+    if (id !== PLATFORM_TENANT_ID) return sellableModules();
+    return TENANT_MODULES.map((module) => ({
+        code: module.code,
+        name: module.name,
+        permissions: [...module.permissions] as string[],
+        locked: module.code === PLATFORM_MODULE_CODE,
+    }));
+}
+
+/** Firmada ekrandan açılıp kapatılabilen modüller */
+function editableModuleCodes(id: number): readonly TenantModuleCode[] {
+    return id === PLATFORM_TENANT_ID
+        ? TENANT_MODULES.map((module) => module.code).filter(
+              (code) => code !== PLATFORM_MODULE_CODE,
+          )
+        : SELLABLE_TENANT_MODULE_CODES;
 }
 
 const summaryInclude = {
@@ -149,7 +179,10 @@ function toSummary(
         isPlatform,
         userCount: tenant._count.users,
         adminCount: admins.get(tenant.id) ?? 0,
-        modules: SELLABLE_TENANT_MODULE_CODES.filter((code) =>
+        modules: (isPlatform
+            ? TENANT_MODULES.map((module) => module.code)
+            : SELLABLE_TENANT_MODULE_CODES
+        ).filter((code) =>
             tenant.modules.some((item) => item.moduleCode === code),
         ),
         logoUrl: tenantLogoUrl(tenant.logoFile),
@@ -290,13 +323,27 @@ export async function updateTenantModules(
             });
         }
 
+        // Satılmayan modüller yalnız Akkaş'ta açılıp kapanır; Firma Yönetimi hiç kapanmaz
+        const editable = editableModuleCodes(id);
+        const notAllowed = modules.filter(
+            (code) =>
+                !editable.includes(code) && code !== PLATFORM_MODULE_CODE,
+        );
+        if (notAllowed.length > 0) {
+            throw new AppError("Bu modül bu firmaya açılamaz.", {
+                statusCode: HTTP_STATUS.BAD_REQUEST,
+                code: "TENANT_MODULE_NOT_ALLOWED",
+            });
+        }
         const wanted = new Set<string>(modules);
         const before = tenant.modules.map((item) => item.moduleCode);
-        const added = SELLABLE_TENANT_MODULE_CODES.filter(
+        const added = editable.filter(
             (code) => wanted.has(code) && !before.includes(code),
         );
         const removed = before.filter(
-            (code) => isSellableTenantModuleCode(code) && !wanted.has(code),
+            (code) =>
+                (editable as readonly string[]).includes(code) &&
+                !wanted.has(code),
         );
 
         // Yeni açılan modüllerin sayfaları Admin'e (çalışan sayfaları hariç)

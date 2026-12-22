@@ -29,7 +29,7 @@ type TenantModuleDefinition = {
     permissions: readonly Permission[];
     /**
      * Satılmayan modül: Koqpit'in kendi Firma yönetimi ve yalnız Akkaş'a özel
-     * Tahsilat ve Akkaş İSG. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
+     * Satış ve Teklifler, Tahsilat ve Akkaş İSG. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
      */
     internal?: boolean;
 };
@@ -159,6 +159,9 @@ export const TENANT_MODULES = [
             "offers:deactivate",
             "companies:suggest",
         ],
+        // Yalnız Akkaş (karar 22.12): satılmaz. Veri yine firmaya ayrılı
+        // (OfferArea, Offer tenantId; ziyaretler kişi üzerinden).
+        internal: true,
     },
     {
         // Yalnız Akkaş (karar 18.12): başka firmaya açılmaz, firma formunda seçenek değil.
@@ -202,7 +205,7 @@ export const TENANT_MODULES = [
     },
     {
         code: "isg",
-        name: "Akkaş İSG (OSGB ziyaret takvimi)",
+        name: "Akkaş İSG",
         permissions: ["isg:view-all", "isg-firms:manage", "isg-calendar:manage"],
         // Yalnız Akkaş (karar 21.12): Akkaş OSGB uzmanlarının plan takibi, firmaları
         // ve ziyaret takvimi. Satılmaz; firma formunda seçenek değil. Veri yine de
@@ -242,6 +245,11 @@ export function isTenantModuleCode(value: string): value is TenantModuleCode {
 /** Firmalara satılan modüller (Koqpit'in kendi modülü hariç): firma formundaki seçenekler */
 export const SELLABLE_TENANT_MODULES = TENANT_MODULES.filter(
     (module) => !("internal" in module && module.internal),
+);
+
+/** Satılmayan modüller (Koqpit Firma Yönetimi, Tahsilat, Akkaş İSG): yalnız Akkaş'ta açık */
+export const INTERNAL_TENANT_MODULES = TENANT_MODULES.filter(
+    (module) => "internal" in module && module.internal,
 );
 
 export const SELLABLE_TENANT_MODULE_CODES: readonly TenantModuleCode[] =
