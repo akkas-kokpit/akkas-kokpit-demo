@@ -24,6 +24,7 @@ import {
   deleteTimesheets,
   fetchPuantajFisleri,
   fetchSlip,
+  fetchSlipDetails,
   fetchWageCards,
   formatAmount,
   generateTimesheets,
@@ -42,6 +43,7 @@ import {
 } from "@/lib/payroll";
 import { cn } from "@/lib/utils";
 
+import { bordroGaps } from "./workplace-panel";
 import { DataGrid, type GridColumn } from "./data-grid";
 import { printGrid, downloadGridExcel } from "./grid-export";
 import { MenuButton } from "./menu-button";
@@ -89,12 +91,44 @@ const COLUMNS: Column[] = [
     label: "B",
     group: "kimlik",
     center: true,
-    title: "Banka maaş ödeme listesine aktarıldı",
+    title: "Banka maaş ödeme listesine aktarıldı (D: bankadan döndü)",
     text: (r) =>
-      r.slip?.bankExportId ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span> : "-",
+      r.slip?.paymentStatus === "RETURNED" ? (
+        <span className="font-semibold text-amber-700 dark:text-amber-300" title="Bankadan döndü, yeniden ödenmeli">D</span>
+      ) : r.slip?.bankExportId ? (
+        <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span>
+      ) : (
+        "-"
+      ),
   },
-  { key: "flagE", label: "[E]", group: "kimlik", center: true, title: "E-Bildirge'ye aktarıldı", text: () => "-" },
-  { key: "flagM", label: "M", group: "kimlik", center: true, title: "Muhasebeleşti", text: () => "-" },
+  {
+    key: "flagE",
+    label: "[E]",
+    group: "kimlik",
+    center: true,
+    title: "E-Bildirge'ye aktarıldı (✓ SGK'ya verildi ya da tahakkuk etti, K: dosyası kaydedildi)",
+    text: (r) =>
+      !r.sgk ? (
+        "-"
+      ) : r.sgk.status === "SAVED" ? (
+        <span className="font-semibold text-sky-700 dark:text-sky-300" title="E-Bildirge dosyası kaydedildi, SGK'ya verildi olarak işaretlenmedi">K</span>
+      ) : (
+        <span
+          className="font-semibold text-emerald-700 dark:text-emerald-300"
+          title={r.sgk.status === "ACCRUED" ? "Tahakkuk etti" : "SGK'ya verildi"}
+        >
+          ✓
+        </span>
+      ),
+  },
+  {
+    key: "flagM",
+    label: "M",
+    group: "kimlik",
+    center: true,
+    title: "Muhasebeleşti (Muhasebe Fişi'ne alındı)",
+    text: (r) => (r.slip?.accountingExportedAt ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">✓</span> : "-"),
+  },
   { key: "sicil", label: "Sicil No", group: "kimlik", text: (r) => r.timesheet.person.sicilNo },
   {
     key: "name",
@@ -118,7 +152,20 @@ const COLUMNS: Column[] = [
   { key: "taxBase", label: "G.V. Matrahı", group: "vergi", money: fromSlip((s) => s.taxBaseAboveMinimum) },
   { key: "cumulative", label: "+ G.V. Matrahı", group: "vergi", title: "Kümülatif gelir vergisi matrahı", money: fromSlip((s) => s.cumulativeTaxBaseAfter) },
   { key: "tax", label: "Gelir Vergisi", group: "vergi", money: fromSlip((s) => sub(s.incomeTaxCalculated, s.minimumWageIncomeTaxExemption)) },
-  { key: "taxExempt", label: "G.V. İstisna", group: "vergi", money: () => null },
+  {
+    key: "taxExempt",
+    label: "G.V. İstisna",
+    group: "vergi",
+    title: "Gelir vergisinden istisna: yemek ve sağlık sigortası istisnası, engellilik indirimi",
+    money: (r) =>
+      r.slip
+        ? String(
+            Math.round(
+              (Number(r.extras.mealExempt) + Number(r.extras.healthInsuranceExempt) + Number(r.slip.disabilityDeduction)) * 100,
+            ) / 100,
+          )
+        : null,
+  },
   { key: "mwTax", label: "Asgari Ücret G.V.", group: "vergi", money: fromSlip((s) => s.minimumWageIncomeTaxExemption) },
   { key: "mwStamp", label: "Asgari Ücret D.V.", group: "vergi", money: fromSlip((s) => s.minimumWageStampExemption) },
   { key: "taxPay", label: "Ödenecek G.V.", group: "vergi", money: fromSlip((s) => s.incomeTaxPayable) },
@@ -197,7 +244,9 @@ function gridColumns(closedMonths: Set<number>): GridColumn<PuantajRow>[] {
         column.key === "days"
           ? row.timesheet.premiumDays
           : column.key === "flagB"
-            ? (row.slip?.bankExportId ? "✓" : "-")
+            ? (row.slip?.paymentStatus === "RETURNED" ? "D" : row.slip?.bankExportId ? "✓" : "-")
+            : column.key === "flagM"
+            ? (row.slip?.accountingExportedAt ? "✓" : "-")
             : column.key === "name"
             ? personName(row.timesheet.person)
             : String(column.text?.(row) ?? ""),
@@ -285,6 +334,30 @@ export function TimesheetsScreen() {
 
   const selectedRows = rows.filter((row) => selected.has(row.timesheet.id));
   const single = selectedRows.length === 1 ? selectedRows[0] : null;
+  /** Bordrosu hesaplanmış satırların bordro numaraları (PDF için) */
+  const selectedSlips = selectedRows.flatMap((row) => (row.slip ? [row.slip.id] : []));
+  const visibleSlips = visibleRows.flatMap((row) => (row.slip ? [row.slip.id] : []));
+  const visibleMonths = new Set(visibleRows.filter((row) => row.slip).map((row) => `${row.timesheet.year}-${row.timesheet.month}`)).size;
+
+  async function downloadPdf(kind: "slips" | "register" | "carsaf", slipIds: number[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      const details = await fetchSlipDetails(slipIds);
+      if (kind === "carsaf") await (await import("./carsaf-bordro")).downloadCarsafExcel(details);
+      else {
+        const pdfs = await import("./payroll-pdf");
+        if (kind === "slips") await pdfs.downloadPayslipsPdf(details);
+        else await pdfs.downloadPayrollRegisterPdf(details);
+      }
+      const gaps = bordroGaps(details);
+      setMessage(gaps ? { tone: "info", text: `${kind === "carsaf" ? "Excel" : "PDF"} indirildi. Eksik bilgi: ${gaps}` } : null);
+    } catch (err) {
+      setError(errorText(err, "PDF oluşturulamadı."));
+    } finally {
+      setBusy(false);
+    }
+  }
   const closedMonths = useMemo(
     () => new Set((data?.periods ?? []).filter((p) => p.status === "CLOSED").map((p) => p.month)),
     [data],
@@ -456,7 +529,27 @@ export function TimesheetsScreen() {
                 disabled: visibleRows.length === 0,
               },
               {
-                label: "Ücret pusulası (seçili fiş)",
+                label: `Ücret pusulası PDF (seçilenler${selectedSlips.length ? `: ${selectedSlips.length}` : ""})`,
+                disabled: selectedSlips.length === 0 || busy,
+                onSelect: () => void downloadPdf("slips", selectedSlips),
+              },
+              {
+                label: `Ücret pusulaları PDF (listedeki ${visibleSlips.length} bordro)`,
+                disabled: visibleSlips.length === 0 || busy,
+                onSelect: () => void downloadPdf("slips", visibleSlips),
+              },
+              {
+                label: visibleMonths > 1 ? "Çarşaf bordro Excel (önce bir ay seçin)" : "Çarşaf bordro Excel (bu ay)",
+                disabled: visibleSlips.length === 0 || visibleMonths > 1 || busy,
+                onSelect: () => void downloadPdf("carsaf", visibleSlips),
+              },
+              {
+                label: visibleMonths > 1 ? "Çarşaf bordro PDF (önce bir ay seçin)" : "Çarşaf bordro PDF (bu ay)",
+                disabled: visibleSlips.length === 0 || visibleMonths > 1 || busy,
+                onSelect: () => void downloadPdf("register", visibleSlips),
+              },
+              {
+                label: "Ücret pusulası yazdır (seçili fiş)",
                 disabled: !single?.slip,
                 onSelect: () => {
                   if (single?.slip) void fetchSlip(single.slip.id).then(printSlip).catch((err) => setError(errorText(err)));

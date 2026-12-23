@@ -97,11 +97,14 @@ const TABS = [
   { href: "/bordrolama/puantaj", label: "Personel Puantaj Listesi" },
   { href: "/bordrolama/toplu-puantaj", label: "Toplu Puantaj Hazırlama" },
   { href: "/bordrolama/banka-maas", label: "Banka Maaş Ödeme Listesi" },
+  { href: "/bordrolama/muhasebe", label: "Muhasebe Fişi" },
   { href: "/bordrolama/ek-odeme", label: "Ek Ödeme ve Kesinti Fişleri" },
+  { href: "/bordrolama/kidem-ihbar", label: "Kıdem-İhbar Listesi" },
   { href: "/bordrolama/icra-nafaka", label: "Personel İcra/Nafaka Takibi" },
   { href: "/bordrolama/e-bildirge", label: "E-Bildirge Hazırlama" },
   { href: "/bordrolama/rapor-sorgulama", label: "Personel Rapor Sorgulama" },
   { href: "/bordrolama/ucret-kartlari", label: "Ücret Kartları" },
+  { href: "/bordrolama/parametreler", label: "Personel Parametreleri" },
 ];
 
 export function PayrollTabs() {
@@ -188,7 +191,7 @@ export function PayrollHeader({
  */
 export function PayrollActionBar({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className="sticky bottom-0 z-30 -mx-1 mt-auto bg-gradient-to-t from-background from-60% to-transparent px-1 pt-4">
+    <div className="sticky bottom-0 z-30 -mx-1 mt-auto bg-gradient-to-t from-background from-60% to-transparent px-1 pt-4 md:-bottom-10 md:-mb-10 md:pb-3">
       <div
         className={cn(
           "flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-lg",

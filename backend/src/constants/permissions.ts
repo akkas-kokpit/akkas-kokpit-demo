@@ -94,6 +94,7 @@ export const PERMISSIONS = [
   "projects:create",
   "projects:admin",
   "tasks:manage-all",
+  "task-reports:team",
   "offers:view-all",
   "offers:manage-areas",
   "offers:deactivate",

@@ -1,5 +1,6 @@
 import {
   MapPin,
+  SlidersHorizontal,
   CalendarCheck,
   CalendarClock,
   CalendarDays,
@@ -29,6 +30,7 @@ import {
   PhoneIncoming,
   PhoneCall,
   Users,
+  UserRound,
   UsersRound,
   Laptop,
   MessageSquareText,
@@ -480,7 +482,7 @@ export const navigationItems = [
     href: "/gorev-yonetimi/gorev-raporlari",
     icon: ChartColumnBig,
     permission: "task-reports:view",
-    permissionLabel: "Görev raporları (ekip yöneticisi kendi ekibini görür)",
+    permissionLabel: "Görev Raporları: kendi işleri",
     permissionGroup: "Görev Yönetimi",
     group: "workTasks",
   },
@@ -648,6 +650,19 @@ export const navigationItems = [
     permissionGroup: "Teşvik Check-Up",
     group: "checkup",
   },
+  {  
+    // Müşterinin önünde doldurulan form: liste ve "Yeni firma" adımı yok,
+    // doğrudan boş Check-Up formu açılır. Firma adı elle yazılır, kayıtlı
+    // firmalar önerilmez. Check-Up Formu ile aynı izin ("checkup:manage");
+    // ayrı yetki gerekmez. Sayfa: (dashboard)/musteri-arayuzu/page.tsx
+    label: "Özel Müşteri Arayüzü",
+    href: "/musteri-arayuzu",
+    icon: UserRound,
+    permission: "checkup:manage",
+    permissionLabel: "Check-Up formlarını doldur",
+    permissionGroup: "Teşvik Check-Up",
+    group: "checkup",
+  },
 
   /* ---------- Bordro ---------- */
   {
@@ -700,6 +715,17 @@ export const navigationItems = [
     group: "payroll",
   },
   {
+    // Kıdem, İhbar Tazminatı Fişleri (DİA PER1030). Kurallar:
+    // backend/src/services/payroll/payroll-severance.service.ts
+    label: "Kıdem-İhbar Listesi",
+    href: "/bordrolama/kidem-ihbar",
+    icon: HandCoins,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
     label: "Personel İcra/Nafaka Takibi",
     href: "/bordrolama/icra-nafaka",
     icon: Gavel,
@@ -730,6 +756,17 @@ export const navigationItems = [
     label: "Ücret Kartları",
     href: "/bordrolama/ucret-kartlari",
     icon: IdCard,
+    permission: "payroll:manage",
+    permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
+    permissionGroup: "Bordro",
+    group: "payroll",
+  },
+  {
+    // Personel Parametreleri (DİA PER3000/PER3001): bordronun yasal rakamları, firma/şube/departman
+    // bazında yıl yıl. Kurallar: backend/src/services/payroll/payroll-parameters.service.ts
+    label: "Personel Parametreleri",
+    href: "/bordrolama/parametreler",
+    icon: SlidersHorizontal,
     permission: "payroll:manage",
     permissionLabel: "Bordrolama (ücret kartı, puantaj, ek ödeme, bordro)",
     permissionGroup: "Bordro",

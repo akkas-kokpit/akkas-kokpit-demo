@@ -1,4 +1,8 @@
 import { prisma } from "../config/env.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { loadPayrollParameters } from "../services/payroll/payroll-parameters.service.js";
+import { runWithoutTenant } from "./tenant-context.js";
+import { TEMPLATE_TENANT_ID } from "./tenant-roles.js";
 
 /**
  * Yeni firmanın başlangıç listeleri: firma ilk günden kullanabilsin diye
@@ -84,7 +88,45 @@ export type DefaultListCounts = {
     assetCategories: number;
     payrollAdjustmentTypes: number;
     isgTrainingTypes: number;
+    payrollParameterSets: number;
 };
+
+/**
+ * Bordro yasal parametreleri (asgari ücret, vergi dilimleri, SGK oranları...): Akkaş'taki
+ * (1 numaralı firma) GENEL tanımlar kopyalanır. Firmaya, şubeye ya da departmana özel
+ * tanımlar kopyalanmaz. Firmada o yıl için tanım varsa o yıl atlanır.
+ */
+async function copyPayrollParameters(tenantId: number): Promise<number> {
+    if (tenantId === TEMPLATE_TENANT_ID) return 0;
+    return runWithoutTenant(async () => {
+        const [template, existing] = await Promise.all([
+            prisma.payrollParameterSet.findMany({
+                where: { tenantId: TEMPLATE_TENANT_ID, companyId: null, workplaceId: null, department: null },
+            }),
+            prisma.payrollParameterSet.findMany({ where: { tenantId }, select: { year: true } }),
+        ]);
+        const taken = new Set(existing.map((row) => row.year));
+        const rows = template.filter((row) => !taken.has(row.year));
+        if (rows.length === 0) return 0;
+        const json = (value: Prisma.JsonValue) => value as Prisma.InputJsonValue;
+        const { count } = await prisma.payrollParameterSet.createMany({
+            data: rows.map((row) => ({
+                tenantId,
+                year: row.year,
+                description: row.description,
+                isActive: row.isActive,
+                values: json(row.values),
+                incomeTax: json(row.incomeTax),
+                insurance: json(row.insurance),
+                notice: json(row.notice),
+                allowances: json(row.allowances),
+                social: json(row.social),
+            })),
+        });
+        await loadPayrollParameters();
+        return count;
+    });
+}
 
 /** Firmaya başlangıç listelerini ekler; eklenen kayıt sayılarını döner */
 export async function createDefaultLists(tenantId: number): Promise<DefaultListCounts> {
@@ -116,6 +158,8 @@ export async function createDefaultLists(tenantId: number): Promise<DefaultListC
         }),
     ]);
 
+    const payrollParameterSets = await copyPayrollParameters(tenantId);
+
     return {
         visitPurposes: visitPurposes.count,
         shipmentCarriers: shipmentCarriers.count,
@@ -123,5 +167,6 @@ export async function createDefaultLists(tenantId: number): Promise<DefaultListC
         assetCategories: assetCategories.count,
         payrollAdjustmentTypes: payrollAdjustmentTypes.count,
         isgTrainingTypes: isgTrainingTypes.count,
+        payrollParameterSets,
     };
 }

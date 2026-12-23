@@ -9,10 +9,12 @@
  * - Asgari ücret GV istisnası: asgari ücretin aynı aydaki kümülatif vergisi × gün/30
  * - Ödenecek GV ve DV, istisna yuvarlanmadan düşülerek bulunur; net en sonda kuruşa yuvarlanır
  * - BES: SGK matrahının %3'ü, tam liraya aşağı yuvarlanır
+ * - Emekli çalışan (SGDP): işçi %7,5, işveren %24,75 (SGDP %22,5 + kısa vadeli
+ *   %2,25); işsizlik primi ve Hazine indirimi yok. Asgari ücret istisnası aynı.
  * - Kıdem: kıdeme esas ücret × toplam gün / 365 (giriş ve çıkış günü dahil)
  */
 
-import { getPayrollParams, type PayrollYearParams } from "../../constants/payroll-params.js";
+import { getPayrollParams, type NoticePeriod, type PayrollYearParams } from "../../constants/payroll-params.js";
 import { max, min, money, mul, ratio, round2, floorLira, ZERO, type Money } from "./money.js";
 
 // ---------------------------------------------------------------------------
@@ -66,6 +68,10 @@ export type MonthlyPayrollInput = {
   disabilityDegree?: 0 | 1 | 2 | 3;
   /** 5510 Hazine indirimi: "none" | "standard" (2 puan) | "manufacturing" (5 puan) */
   treasuryDiscount?: "none" | "standard" | "manufacturing";
+  /** Emekli çalışan: SGDP (sosyal güvenlik destek primi) kesilir */
+  sgdp?: boolean;
+  /** Kişinin parametreleri (firma/şube/departman tanımı); verilmezse yılın GENEL tanımı */
+  params?: PayrollYearParams;
 };
 
 export type MonthlyPayrollResult = {
@@ -96,7 +102,7 @@ export type MonthlyPayrollResult = {
 
 /** Ödenecek GV/DV ve BES öncesi neti yuvarlanmamış olarak da döndüren iç hesap */
 function computeMonth(input: MonthlyPayrollInput) {
-  const p = getPayrollParams(input.year);
+  const p = input.params ?? getPayrollParams(input.year, input.month);
   if (input.month < 1 || input.month > 12) throw new Error(`Geçersiz ay: ${input.month}`);
   const days = input.premiumDays ?? 30;
   if (days < 0 || days > 30) throw new Error(`Prim günü 0–30 olmalı: ${days}`);
@@ -108,8 +114,9 @@ function computeMonth(input: MonthlyPayrollInput) {
   const ceiling = ratio(money(p.sgkDailyCeiling), days, 1);
   const sgkBase = gross <= ZERO ? ZERO : max(min(gross, ceiling), floor);
 
-  const employeeSgk = round2(mul(sgkBase, money(p.employeeSgkRate)));
-  const employeeUnemployment = round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
+  const sgdp = input.sgdp === true;
+  const employeeSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployeeRate : p.employeeSgkRate)));
+  const employeeUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employeeUnemploymentRate)));
 
   const disabilityDeduction =
     input.disabilityDegree ? money(p.disabilityDeduction[input.disabilityDegree]) : ZERO;
@@ -140,10 +147,12 @@ function computeMonth(input: MonthlyPayrollInput) {
   const besDeduction = input.besEnrolled ? floorLira(mul(sgkBase, money(p.besRate))) : ZERO;
 
   // İşveren
-  const employerSgk = round2(mul(sgkBase, money(p.employerSgkRate)));
-  const employerUnemployment = round2(mul(sgkBase, money(p.employerUnemploymentRate)));
-  const discountRate =
-    input.treasuryDiscount === "manufacturing"
+  const employerSgk = round2(mul(sgkBase, money(sgdp ? p.sgdpEmployerRate : p.employerSgkRate)));
+  const employerUnemployment = sgdp ? ZERO : round2(mul(sgkBase, money(p.employerUnemploymentRate)));
+  // SGDP'li çalışanda Hazine indirimi uygulanmaz
+  const discountRate = sgdp
+    ? ZERO
+    : input.treasuryDiscount === "manufacturing"
       ? money(p.treasuryDiscountRateManufacturing)
       : input.treasuryDiscount === "none"
         ? ZERO
@@ -239,12 +248,10 @@ export function serviceLength(start: string, end: string) {
   return { years, months, days };
 }
 
-/** İş Kanunu md. 17: hizmet süresine göre ihbar süresi (hafta) */
-export function noticeWeeks(totalMonths: number): number {
-  if (totalMonths < 6) return 2;
-  if (totalMonths < 18) return 4;
-  if (totalMonths < 36) return 6;
-  return 8;
+/** İhbar süresi (gün): Personel Parametreleri → İhbar Tazminat Süreleri (İş K. md. 17; DİA: 0–6 ay 14 gün …) */
+export function noticeDaysFor(totalMonths: number, periods: NoticePeriod[]): number {
+  const row = periods.find((p) => totalMonths >= p.fromMonth && totalMonths < p.toMonth);
+  return row?.days ?? 0;
 }
 
 export type SeveranceInput = {
@@ -264,6 +271,8 @@ export type SeveranceInput = {
   extraDays?: number;
   includeSeverance?: boolean;
   includeNotice?: boolean;
+  /** Kişinin parametreleri; verilmezse çıkış yılının GENEL tanımı */
+  params?: PayrollYearParams;
 };
 
 export type SeveranceResult = {
@@ -289,7 +298,7 @@ export type SeveranceResult = {
 
 export function calculateSeverance(input: SeveranceInput): SeveranceResult {
   const endYear = Number(input.endDate.slice(0, 4));
-  const p = getPayrollParams(endYear);
+  const p = input.params ?? getPayrollParams(endYear, Number(input.endDate.slice(5, 7)));
   const ceilingRow = p.severanceCeilings.find(
     (row) => input.endDate >= row.from && input.endDate <= row.to,
   );
@@ -309,9 +318,9 @@ export function calculateSeverance(input: SeveranceInput): SeveranceResult {
   const stampRate = money(p.stampTaxRate);
   const severanceStampTax = round2(mul(severanceGross, stampRate));
 
-  const weeks = noticeWeeks(years * 12 + months);
+  const entitledNoticeDays = noticeDaysFor(years * 12 + months, p.noticePeriods);
   const includeNotice = input.includeNotice ?? true;
-  const noticeDays = includeNotice ? weeks * 7 : 0;
+  const noticeDays = includeNotice ? entitledNoticeDays : 0;
   const noticeGross = round2(ratio(dressedWage, noticeDays, 30));
   const noticeIncomeTax = round2(
     incomeTaxOnCumulative(input.cumulativeTaxBase + noticeGross, p) -
@@ -333,7 +342,7 @@ export function calculateSeverance(input: SeveranceInput): SeveranceResult {
     severanceGross,
     severanceStampTax,
     severanceNet,
-    noticeWeeks: includeNotice ? weeks : 0,
+    noticeWeeks: includeNotice ? Math.round((entitledNoticeDays / 7) * 100) / 100 : 0,
     noticeDays,
     noticeGross,
     noticeIncomeTax,

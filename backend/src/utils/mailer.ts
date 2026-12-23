@@ -148,22 +148,29 @@ export function appUrl(path: string): string {
   return `${base}${path}`;
 }
 
+/** sent: gitti · off: gönderim kapalı ya da hesap yok · failed: hata / alıcı yok */
+export type MailResult = "sent" | "off" | "failed";
+
 /** E-posta gönderir; hata olursa yalnızca kaydeder, işlemi durdurmaz. */
 export async function sendMail(message: {
   to: string[];
+  /** Bilgi (CC): alıcılar bu adresleri görür */
+  cc?: string[];
   subject: string;
   html: string;
   text: string;
-}): Promise<void> {
+  attachments?: { filename: string; content: Buffer; contentType?: string }[];
+}): Promise<MailResult> {
   const realTo = [...new Set(message.to.filter(Boolean))];
-  if (realTo.length === 0) return;
+  if (realTo.length === 0) return "failed";
+  const realCc = [...new Set((message.cc ?? []).filter(Boolean))].filter((email) => !realTo.includes(email));
+  // Kayıtlarda ve test şeridinde görünen alıcı yazısı
+  const recipients = realTo.join(", ") + (realCc.length > 0 ? ` (bilgi: ${realCc.join(", ")})` : "");
 
   // KAPALI: .env'de MAIL_ENABLED=false ise hiçbir e-posta gitmez; ne gideceği kayda düşer.
   if (process.env.MAIL_ENABLED?.trim().toLowerCase() === "false") {
-    console.info(
-      `[mail] Gönderim kapalı (MAIL_ENABLED=false); gitmedi → ${realTo.join(", ")} | ${message.subject}`,
-    );
-    return;
+    console.info(`[mail] Gönderim kapalı (MAIL_ENABLED=false); gitmedi → ${recipients} | ${message.subject}`);
+    return "off";
   }
 
   // Hangi hesaptan: isteğin / arka plan işinin firması
@@ -173,40 +180,42 @@ export async function sendMail(message: {
     account = tenantId === undefined ? getEnvAccount() : await getTenantAccount(tenantId);
   } catch (error) {
     console.error("[mail] Mail hesabı hazırlanamadı:", error);
-    return;
+    return "failed";
   }
-  if (!account) return;
+  if (!account) return "off";
 
   // TEST MODU: .env'de MAIL_TEST_TO varsa bütün e-postalar yalnızca o adrese gider;
   // asıl alıcılar konu satırında ve e-postanın üstünde yazar. Canlıda bu satır olmamalı.
   const testTo = process.env.MAIL_TEST_TO?.trim();
   const to = testTo ? [testTo] : realTo;
-  const subject = testTo
-    ? `[TEST · asıl alıcı: ${realTo.join(", ")}] ${message.subject}`
-    : message.subject;
+  // Test modunda bilgi alıcılarına da gitmez
+  const cc = testTo ? [] : realCc;
+  const subject = testTo ? `[TEST · asıl alıcı: ${recipients}] ${message.subject}` : message.subject;
   const html = testTo
     ? message.html.replace(
-      /<body([^>]*)>/,
-      `<body$1><div style="background:#fef3c7;color:#92400e;font-family:Segoe UI,Arial,sans-serif;font-size:13px;padding:10px 16px;text-align:center;border-bottom:1px solid #f59e0b"><b>TEST MODU</b> · Bu e-posta normalde şu kişilere gidecekti: ${realTo.join(", ")}</div>`,
-    )
+        /<body([^>]*)>/,
+        `<body$1><div style="background:#fef3c7;color:#92400e;font-family:Segoe UI,Arial,sans-serif;font-size:13px;padding:10px 16px;text-align:center;border-bottom:1px solid #f59e0b"><b>TEST MODU</b> · Bu e-posta normalde şu kişilere gidecekti: ${recipients}</div>`,
+      )
     : message.html;
 
   try {
     const info = await account.transporter.sendMail({
       from: account.from,
       to,
+      cc,
       subject,
       html,
-      text: testTo
-        ? `TEST MODU - asıl alıcılar: ${realTo.join(", ")}\n\n${message.text}`
-        : message.text,
+      text: testTo ? `TEST MODU - asıl alıcılar: ${recipients}\n\n${message.text}` : message.text,
+      attachments: message.attachments,
     });
     const rejected = (info.rejected ?? []).map(String);
     console.info(
-      `[mail] Gönderildi${tenantId === undefined ? "" : ` (firma #${tenantId})`} → ${to.join(", ")}${testTo ? ` (TEST; asıl alıcı: ${realTo.join(", ")})` : ""} | ${message.subject}` +
-      (rejected.length > 0 ? ` | KABUL EDİLMEYEN: ${rejected.join(", ")}` : ""),
+      `[mail] Gönderildi${tenantId === undefined ? "" : ` (firma #${tenantId})`} → ${testTo ? `${testTo} (TEST; asıl alıcı: ${recipients})` : recipients} | ${message.subject}` +
+        (rejected.length > 0 ? ` | KABUL EDİLMEYEN: ${rejected.join(", ")}` : ""),
     );
+    return "sent";
   } catch (error) {
     console.error("[mail] E-posta gönderilemedi:", error);
+    return "failed";
   }
 }

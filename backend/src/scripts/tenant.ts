@@ -248,6 +248,7 @@ function describeLists(lists: DefaultListCounts): string {
         `${lists.assetCategories} demirbaş kategorisi`,
         `${lists.payrollAdjustmentTypes} bordro fiş türü`,
         `${lists.isgTrainingTypes} İSG eğitim türü`,
+        `${lists.payrollParameterSets} bordro parametre tanımı`,
     ].join(", ");
 }
 

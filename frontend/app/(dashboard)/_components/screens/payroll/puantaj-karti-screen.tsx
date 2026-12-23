@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Calculator, CopyPlus, Plus, Save, Trash2, X } from "lucide-react";
+import { Calculator, CopyPlus, FileDown, Plus, Save, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,9 @@ import {
   type TimesheetCard,
   type TimesheetInput,
   FIS_CATEGORY_LABELS,
+  fetchSlipDetails,
 } from "@/lib/payroll";
+import { bordroGaps } from "./workplace-panel";
 import { cn } from "@/lib/utils";
 
 import { errorText, Notice, PayrollActionBar, PayrollHeader, selectClass } from "./payroll-shared";
@@ -492,7 +494,7 @@ export function PuantajKartiScreen() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <Field label="Sicil No"><ReadOnly value={t.person.sicilNo} /></Field>
             <Field label="Adı Soyadı" className="lg:col-span-2"><ReadOnly value={personName(t.person)} /></Field>
-            <Field label="Sigorta Grubu"><ReadOnly value="Sigortalı" /></Field>
+            <Field label="Sigorta Grubu"><ReadOnly value={card.insuranceGroup ?? "Sigortalı"} /></Field>
             <Field label="İşe Başlama Tarihi">
               <ReadOnly value={t.person.startDate ? new Date(t.person.startDate).toLocaleDateString("tr-TR") : ""} />
             </Field>
@@ -757,6 +759,8 @@ export function PuantajKartiScreen() {
                   <Field label="Geç kalma kesintisi (dakika)">
                     <NumberInput label="Geç kalma kesintisi" value={form.lateDeductionMinutes} onChange={(value) => update((f) => ({ ...f, lateDeductionMinutes: value }))} />
                     <span>
+                      Puantajda kendiliğinden dolar: geç kalınan günlerde 8 sa 40 dk tamamlanmadıysa eksik kalan süre (en fazla geç kalınan kadar).
+                      <br />
                       ÇSYS toplam geç kalma: {formatMinutes(t.lateMinutes)}
                       {t.lateMinutes > 0 && (
                         <button
@@ -880,6 +884,29 @@ export function PuantajKartiScreen() {
               Kaydet &amp; Yeni
             </Button>
           </>
+        )}
+        {card.slip && (
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            title="Son hesaplanan bordroya göre; kaydedilmemiş değişiklikler pusulada yok"
+            onClick={async () => {
+              setBusy("pdf");
+              try {
+                const [details, pdfs] = await Promise.all([fetchSlipDetails([card.slip!.id]), import("./payroll-pdf")]);
+                await pdfs.downloadPayslipsPdf(details);
+                const gaps = bordroGaps(details);
+                if (gaps) setNotice(`Pusula indirildi. Eksik bilgi: ${gaps}`);
+              } catch (err) {
+                setError(errorText(err, "PDF oluşturulamadı."));
+              } finally {
+                setBusy(null);
+              }
+            }}
+          >
+            <FileDown aria-hidden />
+            Ücret pusulası (PDF)
+          </Button>
         )}
         <Button variant="ghost" onClick={cancel}>
           <X aria-hidden />

@@ -42,6 +42,12 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
     "PayrollEmployerContact",
     "IsgTrainingType",
     "IsgMachine",
+    "SwitchboardDailyReport",
+    "PayrollSgkWorkplace",
+    "PayrollSickReportFileLog",
+    "PayrollAccountingAccount",
+    "PayrollWorkplace",
+    "PayrollParameterSet",
     "SignatureSettings",
     "TenantMailSettings",
     "TenantDisclosure",
@@ -140,6 +146,10 @@ export const TENANT_RELATION_SCOPES: Readonly<
     IsgTrainingRecord: (tenantId) => ({ user: { tenantId } }),
     IsgMaintenance: (tenantId) => ({ machine: { tenantId } }),
     IsgCalibration: (tenantId) => ({ machine: { tenantId } }),
+    // Bordro (Akkaş eşitleme 5): SGK kişi bilgisi ve kıdem/ihbar kişiye, rapor dosyası rapora bağlı
+    PayrollSgkPerson: (tenantId) => ({ user: { tenantId } }),
+    PayrollSeverancePayment: (tenantId) => ({ user: { tenantId } }),
+    PayrollSickReportFile: (tenantId) => ({ report: { user: { tenantId } } }),
 
     // Proje yönetimi: üye, ekip, etiket ve görev projeye; görevin alt kayıtları göreve bağlı
     ProjectMember: (tenantId) => ({ project: { tenantId } }),

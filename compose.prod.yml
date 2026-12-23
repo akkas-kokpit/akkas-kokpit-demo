@@ -75,6 +75,12 @@ services:
       KAPSO_TEST_TO: "${KAPSO_TEST_TO:-}"
       # E-posta. MAIL_ENABLED=false iken hiç e-posta gönderilmez.
       MAIL_ENABLED: "${MAIL_ENABLED:-false}"
+      # Gelen aramalar akşam raporu (Excel, e-posta + Koqpit; varsayılan kapalı).
+      # EMAILS boşsa Erkan Akkaş'ın Kişiler'deki adresine gider.
+      SWITCHBOARD_REPORT: "${SWITCHBOARD_REPORT:-off}"
+      SWITCHBOARD_REPORT_TIME: "${SWITCHBOARD_REPORT_TIME:-19:00}"
+      SWITCHBOARD_REPORT_EMAILS: "${SWITCHBOARD_REPORT_EMAILS:-}"
+      SWITCHBOARD_REPORT_CC: "${SWITCHBOARD_REPORT_CC:-}"
       SMTP_HOST: "${SMTP_HOST:-}"
       SMTP_PORT: "${SMTP_PORT:-587}"
       SMTP_SECURE: "${SMTP_SECURE:-false}"

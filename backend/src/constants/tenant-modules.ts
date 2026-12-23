@@ -29,7 +29,7 @@ type TenantModuleDefinition = {
     permissions: readonly Permission[];
     /**
      * Satılmayan modül: Koqpit'in kendi Firma yönetimi ve yalnız Akkaş'a özel
-     * Satış ve Teklifler, Tahsilat ve Akkaş İSG. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
+     * Satış ve Teklifler, Teşvik Check-Up, Tahsilat ve Akkaş İSG. Firma formunda seçenek olarak çıkmaz; ekrandan açılıp kapanmaz.
      */
     internal?: boolean;
 };
@@ -146,6 +146,9 @@ export const TENANT_MODULES = [
             "checkup:approve",
             "checkup:report-export",
         ],
+        // Yalnız Akkaş (karar 23.12): satılmaz. Rapor (Word/PDF) Akkaş'a göre
+        // hazırlanıyor; veri firmaya ayrılı kalır (ziyaret/checkup kişi üzerinden).
+        internal: true,
     },
     {
         code: "satis",
@@ -201,7 +204,7 @@ export const TENANT_MODULES = [
     {
         code: "gorev",
         name: "Görev Yönetimi",
-        permissions: ["tasks:view", "task-reports:view", "tasks:manage-all"],
+        permissions: ["tasks:view", "task-reports:view", "task-reports:team", "tasks:manage-all"],
     },
     {
         code: "isg",
