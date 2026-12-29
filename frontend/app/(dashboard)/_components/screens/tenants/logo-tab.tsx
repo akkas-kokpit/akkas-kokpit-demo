@@ -64,6 +64,10 @@ export function LogoTab({
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Yalnız kaydederken: düğmede "Kaydediliyor…" yazar */
+  const [saving, setSaving] = useState(false);
+  /** Son önizleme işinin numarası; geç biten eski iş yenisinin üstüne yazmasın */
+  const job = useRef(0);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [cropping, setCropping] = useState(false);
 
@@ -148,43 +152,60 @@ export function LogoTab({
     }
   }
 
-  /** Beyaza çevirme, zemin ya da kırpma değişince önizlemeyi yeniden hazırlar */
+  /**
+   * Beyaza çevirme, zemin ya da kırpma değişince önizlemeyi yeniden hazırlar.
+   * Çok kısa sürdüğü için düğmeler kapatılmaz (kapatılınca ekran titriyordu);
+   * kutu hemen işaretlenir, görsel hazır olunca değişir.
+   */
   async function rework(
     change: Partial<Pick<Pending, "file" | "whiten" | "removeBackground">>,
   ) {
     if (!pending) return;
     setError(null);
-    setBusy(true);
+    const id = ++job.current;
+    const next = { ...pending, ...change };
+    if (!change.file) setPending(next);
     try {
-      const next = { ...pending, ...change };
       if (change.file) {
         next.hasBackground = (
           await analyzeLogo(change.file)
         ).hasSolidBackground;
       }
       const prepared = await prepareLogo(next.file, next);
-      setPending({ ...next, prepared });
+      if (id !== job.current) {
+        URL.revokeObjectURL(prepared.url);
+        return;
+      }
+      // Bu sırada sürgü oynatıldıysa yeni boyut korunur
+      setPending((now) =>
+        now
+          ? { ...now, ...change, hasBackground: next.hasBackground, prepared }
+          : now,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Logo hazırlanamadı.");
-    } finally {
-      setBusy(false);
+      if (id === job.current)
+        setError(err instanceof Error ? err.message : "Logo hazırlanamadı.");
     }
   }
 
   async function save() {
     if (!pending) return;
+    job.current += 1;
     setError(null);
     setBusy(true);
+    setSaving(true);
     try {
-      const file = new File([pending.prepared.blob], "logo.png", {
-        type: "image/png",
-      });
+      // Önizleme henüz yenileniyor olabilir: kaydedilen her zaman seçili ayarlarla hazırlanır
+      const prepared = await prepareLogo(pending.file, pending);
+      URL.revokeObjectURL(prepared.url);
+      const file = new File([prepared.blob], "logo.png", { type: "image/png" });
       onSaved(await uploadTenantLogo(tenant.id, file, pending.scale), "Logo kaydedildi.");
       setPending(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Logo yüklenemedi.");
     } finally {
       setBusy(false);
+      setSaving(false);
     }
   }
 
@@ -381,17 +402,20 @@ export function LogoTab({
               variant="outline"
               className="h-10 px-4"
               disabled={busy}
-              onClick={() => setPending(null)}
+              onClick={() => {
+                job.current += 1;
+                setPending(null);
+              }}
             >
               Vazgeç
             </Button>
             <Button
               type="button"
-              className="h-10 px-5 font-semibold"
+              className="h-10 min-w-32 px-5 font-semibold"
               disabled={busy}
               onClick={save}
             >
-              {busy ? "Kaydediliyor…" : "Kaydet"}
+              {saving ? "Kaydediliyor…" : "Kaydet"}
             </Button>
           </div>
         </div>
