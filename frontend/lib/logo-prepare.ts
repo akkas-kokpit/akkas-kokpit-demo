@@ -1,6 +1,6 @@
 /**
  * Firma logosunu koyu zemine (menü, çıktı bandı) hazırlar, tarayıcıda:
- * - beyaz ya da düz renk zemin saydam yapılır,
+ * - istenirse beyaz ya da düz renk zemin saydam yapılır,
  * - istenirse logo beyaza çevrilir (koyu yazılı logolar koyu zeminde okunsun),
  * - kenardaki boşluk kırpılır (logo kutuyu doldursun).
  * Sonuç her zaman saydam zeminli PNG'dir.
@@ -12,6 +12,9 @@ export type PreparedLogo = {
   url: string;
   width: number;
   height: number;
+  /** Seçilen dosyada logonun kapladığı gerçek piksel */
+  sourceWidth: number;
+  sourceHeight: number;
 };
 
 export type LogoAnalysis = {
@@ -114,11 +117,11 @@ export async function analyzeLogo(file: File): Promise<LogoAnalysis> {
 
 export async function prepareLogo(
   file: File,
-  options: { whiten: boolean },
+  options: { whiten: boolean; removeBackground: boolean },
 ): Promise<PreparedLogo> {
   const loaded = await load(file);
   const { width, height } = loaded;
-  const bg = solidBackground(loaded);
+  const bg = options.removeBackground ? solidBackground(loaded) : null;
   const pixels = loaded.data.data;
 
   for (let i = 0; i < pixels.length; i += 4) {
@@ -160,8 +163,11 @@ export async function prepareLogo(
 
   const cropWidth = right - left + 1;
   const cropHeight = bottom - top + 1;
-  // Ekranda en fazla 160×36, çıktıda 150×42 piksel durur: 3 katı fazlasıyla yeter
-  const scale = Math.min(1, 600 / cropWidth, 200 / cropHeight);
+  // Büyük logo 600×200'e küçültülür (menüde en fazla 232×60 durur). Küçük logo
+  // 480×120'ye büyütülür: yoksa boyut ayarı onu kendi pikselinden öteye büyütemez.
+  const shrink = Math.min(600 / cropWidth, 200 / cropHeight);
+  const grow = Math.min(480 / cropWidth, 120 / cropHeight);
+  const scale = shrink < 1 ? shrink : Math.max(1, grow);
   const outWidth = Math.max(1, Math.round(cropWidth * scale));
   const outHeight = Math.max(1, Math.round(cropHeight * scale));
   const out = document.createElement("canvas");
@@ -193,5 +199,7 @@ export async function prepareLogo(
     url: URL.createObjectURL(blob),
     width: outWidth,
     height: outHeight,
+    sourceHeight: cropHeight,
+    sourceWidth: cropWidth,
   };
 }

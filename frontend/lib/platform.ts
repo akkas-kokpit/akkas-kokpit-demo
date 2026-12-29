@@ -13,6 +13,8 @@ export type TenantSummary = {
   adminCount: number;
   modules: string[];
   logoUrl: string | null;
+  /** Logonun menüdeki boyutu, yüzde (100: olağan) */
+  logoScale: number;
   /** "own": firmanın kendi mail hesabı, "server": sunucu ayarı (Akkaş), null: girilmedi */
   mail: "own" | "server" | null;
   hasKvkkInfo: boolean;
@@ -164,8 +166,11 @@ export const TENANT_LOGO_MAX_SIZE = 1024 * 1024;
 export function uploadTenantLogo(
   id: number,
   file: File,
+  /** Menüdeki boyut, yüzde */
+  scale: number,
 ): Promise<TenantResponse> {
   const body = new FormData();
+  body.append("scale", String(scale));
   body.append("file", file);
   return apiFetch<TenantResponse>(`/platform/tenants/${id}/logo`, {
     method: "PUT",

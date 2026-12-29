@@ -19,6 +19,9 @@ mkdirSync(TENANT_LOGO_DIR, { recursive: true });
 /** Logo en fazla 1 MB */
 export const TENANT_LOGO_MAX_SIZE = 1024 * 1024;
 
+/** Logonun menüdeki boyutu (yüzde); 100: en fazla 96×24 piksel */
+export const TENANT_LOGO_SCALE = { min: 50, max: 250, default: 100 } as const;
+
 /** Yüklenen dosyaların adı: logo-<rastgele>.png ya da .jpg */
 const STORED_NAME = /^logo-[0-9a-f-]{36}\.(png|jpg)$/;
 

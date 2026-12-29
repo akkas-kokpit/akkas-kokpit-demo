@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * İmza görseli kırpma penceresi. Görsel seçilince açılır: kişi çerçevenin
+ * İmza görseli ve firma logosu kırpma penceresi. Görsel seçilince açılır: kişi çerçevenin
  * şeklini seçer, görseli sürükleyip yakınlaştırarak istediği kısmı çerçeveye
  * alır. "Kırpmadan yükle" görselin tamamını gönderir (gerekirse imzaya
  * otomatik sığdırılır: lib/signature-settings.ts).
@@ -53,6 +53,9 @@ export function SignatureImageCropDialog({
     file,
     onCancel,
     onUpload,
+    shapes: customShapes,
+    cropLabel = "Kırp ve yükle",
+    allowUncropped = true,
 }: {
     kind: SignatureImageKind;
     /** Pencere başlığında görünen alan adı (ör. "Geniş görsel 1") */
@@ -61,6 +64,11 @@ export function SignatureImageCropDialog({
     onCancel: () => void;
     /** Kırpılmış ya da olduğu gibi bırakılmış görsel */
     onUpload: (file: File) => void;
+    /** İmza çerçeveleri yerine kullanılacak çerçeveler (firma logosu) */
+    shapes?: { label: string; ratio: number }[];
+    cropLabel?: string;
+    /** "Kırpmadan yükle" düğmesi */
+    allowUncropped?: boolean;
 }) {
     const [image, setImage] = useState<{ element: HTMLImageElement; url: string } | null>(null);
     /** Seçilen çerçeve; null = görselin kendi oranı (uygunsa) */
@@ -93,7 +101,8 @@ export function SignatureImageCropDialog({
     // Görsel imzaya uygun orandaysa "Orijinal" çerçeve sunulur ve ilk o seçili gelir
     const naturalRatio = image ? image.element.naturalWidth / image.element.naturalHeight : null;
     const originalRatio = naturalRatio && naturalRatio >= MIN_ORIGINAL_RATIO[kind] ? naturalRatio : null;
-    const shapes = originalRatio ? [{ label: "Orijinal", ratio: originalRatio }, ...SHAPES[kind]] : SHAPES[kind];
+    const baseShapes = customShapes ?? SHAPES[kind];
+    const shapes = originalRatio ? [{ label: "Orijinal", ratio: originalRatio }, ...baseShapes] : baseShapes;
     const ratio = chosenRatio ?? shapes[0]!.ratio;
 
     const viewHeight = Math.max(16, Math.round(VIEW_WIDTH / ratio));
@@ -352,7 +361,7 @@ export function SignatureImageCropDialog({
                     <Button type="button" variant="outline" onClick={onCancel} className="h-9">
                         Vazgeç
                     </Button>
-                    {!error && (
+                    {!error && allowUncropped && (
                         <Button type="button" variant="outline" onClick={() => onUpload(file)} disabled={!image} className="h-9">
                             Kırpmadan yükle
                         </Button>
@@ -360,7 +369,7 @@ export function SignatureImageCropDialog({
                     {!error && (
                         <Button type="button" onClick={cropAndUpload} disabled={!image || preparing} className="h-9 gap-2">
                             {preparing && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                            Kırp ve yükle
+                            {cropLabel}
                         </Button>
                     )}
                 </div>

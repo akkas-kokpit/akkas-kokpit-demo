@@ -111,9 +111,11 @@ export class PlatformController {
   /* ---------- Logo ---------- */
 
   uploadLogo = handle(async (req, res) => {
+    const { scale } = req.body as { scale?: string };
     const result = await this.service.setTenantLogo(
       idOf(req),
       req.file!.buffer,
+      scale === undefined ? undefined : Number(scale),
     );
     res
       .status(HTTP_STATUS.OK)

@@ -253,8 +253,7 @@ function writeHeader(
     printed.alignment = { horizontal: "right", vertical: "middle", wrapText: true };
 
     if (tenantLogo) {
-        // Firma logosu: koyu bantta görünsün diye A-B sütunları beyaz zemin
-        for (const r of [1, 2]) for (const c of [1, 2]) fill(sheet.getRow(r).getCell(c), C.white);
+        // Firma logosu doğrudan koyu bantta (Firmalar > Logo'daki önizleme gibi)
         const imageId = workbook.addImage({ base64: tenantLogo.base64, extension: tenantLogo.extension });
         sheet.addImage(imageId, { tl: { col: 0.15, row: 0.1 }, ext: fitLogo(tenantLogo, 200, 60) });
     } else if (logo) {

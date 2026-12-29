@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Tenant" ADD COLUMN     "logoScale" INTEGER NOT NULL DEFAULT 100;

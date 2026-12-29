@@ -35,6 +35,7 @@ import {
     saveTenantLogo,
     TENANT_LOGO_MAX_SIZE,
     tenantLogoUrl,
+    TENANT_LOGO_SCALE,
 } from "../utils/tenant-logo-storage.js";
 import {
     createDefaultRoles,
@@ -83,6 +84,8 @@ export type TenantSummary = {
      */
     modules: TenantModuleCode[];
     logoUrl: string | null;
+    /** Logonun menüdeki boyutu, yüzde (100: olağan) */
+    logoScale: number;
     /** "own": firmanın kendi SMTP'si, "server": sunucu .env (Akkaş), null: girilmedi (e-posta gitmez) */
     mail: "own" | "server" | null;
     /** KVKK veri sorumlusu bilgileri (unvan, adres, e-posta) tam mı */
@@ -128,8 +131,8 @@ export function moduleOptions(id: number) {
 function editableModuleCodes(id: number): readonly TenantModuleCode[] {
     return id === PLATFORM_TENANT_ID
         ? TENANT_MODULES.map((module) => module.code).filter(
-              (code) => code !== PLATFORM_MODULE_CODE,
-          )
+            (code) => code !== PLATFORM_MODULE_CODE,
+        )
         : SELLABLE_TENANT_MODULE_CODES;
 }
 
@@ -186,6 +189,7 @@ function toSummary(
             tenant.modules.some((item) => item.moduleCode === code),
         ),
         logoUrl: tenantLogoUrl(tenant.logoFile),
+        logoScale: tenant.logoScale,
         mail: tenant.mailSettings ? "own" : isPlatform ? "server" : null,
         hasKvkkInfo: Boolean(
             tenant.legalName && tenant.legalAddress && tenant.kvkkEmail,
@@ -604,12 +608,24 @@ function invalidLogo(message: string, code: string): AppError {
 export async function setTenantLogo(
     id: number,
     buffer: Buffer,
+    scale?: number,
 ): Promise<{
     tenant: TenantSummary;
     width: number | null;
     height: number | null;
     type: "png" | "jpg";
 }> {
+    if (
+        scale !== undefined &&
+        (!Number.isInteger(scale) ||
+            scale < TENANT_LOGO_SCALE.min ||
+            scale > TENANT_LOGO_SCALE.max)
+    ) {
+        throw invalidLogo(
+            `Logo boyutu %${TENANT_LOGO_SCALE.min} ile %${TENANT_LOGO_SCALE.max} arasında olmalı.`,
+            "INVALID_LOGO_SCALE",
+        );
+    }
     if (buffer.length > TENANT_LOGO_MAX_SIZE) {
         throw invalidLogo(
             "Logo en fazla 1 MB olabilir. Daha küçük bir dosya isteyin ya da küçültün.",
@@ -645,7 +661,7 @@ export async function setTenantLogo(
         const storedName = await saveTenantLogo(buffer, type);
         await prisma.tenant.update({
             where: { id },
-            data: { logoFile: storedName },
+            data: { logoFile: storedName, logoScale: scale },
         });
         await deleteTenantLogo(tenant.logoFile);
     });
@@ -671,7 +687,10 @@ export async function removeTenantLogo(id: number): Promise<TenantSummary> {
             });
         }
         if (!tenant.logoFile) return;
-        await prisma.tenant.update({ where: { id }, data: { logoFile: null } });
+        await prisma.tenant.update({
+            where: { id },
+            data: { logoFile: null, logoScale: TENANT_LOGO_SCALE.default },
+        });
         await deleteTenantLogo(tenant.logoFile);
     });
     return getTenant(id);

@@ -923,6 +923,7 @@ model Tenant {
   /// Firma logosu: yüklenen dosyanın sunucudaki adı (utils/tenant-logo-storage.ts).
   /// Operasyon yükler: npm run tenant -- set-logo <kısa-ad> <dosya.png>. Menüde ve çıktılarda görünür.
   logoFile     String?
+  logoScale    Int     @default(100)
 
   modules TenantModule[]
   users   User[]

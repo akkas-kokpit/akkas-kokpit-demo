@@ -29,6 +29,8 @@ export interface AuthUser {
     name: string;
     /** Firma logosunun adresi (API adresine göre, /tenant-logos/...); yoksa firma adı yazılır */
     logoUrl?: string | null;
+    /** Logonun menüdeki boyutu, yüzde (eski oturumlarda olmayabilir) */
+    logoScale?: number;
     /** Firmada açık modüllerin kodları */
     modules: string[];
     /** Firmanın açık modüllerine göre verilebilecek yetkiler (eski oturumlarda olmayabilir) */

@@ -17,7 +17,8 @@ import {
 } from "@/app/(dashboard)/_components/visitors/visitor-day-data";
 import { personName, visitTime, type Visit } from "@/lib/visitors";
 import { formatPhone } from "@/lib/phone";
-import { fitLogo, loadTenantLogoForExport, type ExportLogo } from "@/lib/tenant-logo";
+import { getSessionUser } from "@/lib/auth-storage";
+import { fitLogo, loadTenantLogoForExport, pdfLogoBox, type ExportLogo } from "@/lib/tenant-logo";
 
 // ---------------------------------------------------------------
 // Günlük ziyaretçi listesi (PDF). Üstte özet kutuları; sonra gelenler
@@ -71,10 +72,6 @@ const styles = StyleSheet.create({
     },
     logo: { height: 30, width: 76, objectFit: "contain", marginRight: 14 },
     tenantLogoBox: {
-        backgroundColor: "#ffffff",
-        borderRadius: 4,
-        paddingVertical: 4,
-        paddingHorizontal: 6,
         marginRight: 14,
         alignItems: "center",
         justifyContent: "center",
@@ -315,6 +312,7 @@ function arrivedRows(arrived: Visit[]): Cell[][] {
 // ---------------------------------------------------------------
 
 function VisitorDayDocument({ data, tenantLogo }: { data: VisitorDayData; tenantLogo: ExportLogo | null }) {
+    const logoBox = pdfLogoBox(getSessionUser()?.tenant?.logoScale);
     const { arrived, missed, cancelled } = data;
     const summary = daySummary(data);
     const printedAt = new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
@@ -337,10 +335,10 @@ function VisitorDayDocument({ data, tenantLogo }: { data: VisitorDayData; tenant
 
                 <View style={styles.band}>
                     {tenantLogo ? (
-                        // Firma logosu: koyu bantta görünsün diye beyaz kutuda
+                        // Firma logosu doğrudan koyu bantta (Firmalar > Logo'daki önizleme gibi)
                         <View style={styles.tenantLogoBox}>
                             {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, alt yok */}
-                            <Image src={tenantLogo.dataUrl} style={fitLogo(tenantLogo, 110, 32)} />
+                            <Image src={tenantLogo.dataUrl} style={fitLogo(tenantLogo, logoBox.width, logoBox.height)} />
                         </View>
                     ) : (
                         // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, alt yok

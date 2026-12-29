@@ -221,6 +221,7 @@ export class AuthService {
           slug: true,
           name: true,
           logoFile: true,
+          logoScale: true,
           modules: { select: { moduleCode: true } },
         },
       }),
@@ -236,6 +237,7 @@ export class AuthService {
         slug: tenant.slug,
         name: tenant.name,
         logoUrl: tenantLogoUrl(tenant.logoFile),
+        logoScale: tenant.logoScale,
         modules: tenant.modules.map((item) => item.moduleCode),
         allowedPermissions: [
           ...permissionsAllowedByModules(tenant.modules.map((item) => item.moduleCode)),

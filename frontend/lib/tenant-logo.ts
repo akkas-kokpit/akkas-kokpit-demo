@@ -6,6 +6,23 @@ export function tenantLogoSrc(logoUrl: string | null | undefined): string | null
   return logoUrl ? `${API_URL}${logoUrl}` : null;
 }
 
+/** Logonun boyutu (yüzde). backend/src/utils/tenant-logo-storage.ts ile aynı */
+export const LOGO_SCALE = { min: 50, max: 250, step: 5, default: 100, forNew: 150 } as const;
+
+/** Menüde / üst çubukta logonun sığacağı kutu (piksel). Üst çubuk alçak: orada en fazla 120×36. */
+export function menuLogoBox(scale: number | undefined, compact = false): { maxWidth: string; maxHeight: number } {
+  const ratio = (scale ?? LOGO_SCALE.default) / 100;
+  const width = compact ? Math.min(120, 96 * ratio) : 96 * ratio;
+  const height = compact ? Math.min(36, 24 * ratio) : 24 * ratio;
+  return { maxWidth: `min(100%, ${Math.round(width)}px)`, maxHeight: Math.round(height) };
+}
+
+/** Ziyaretçi PDF bandında logonun sığacağı kutu: boyut ayarını izler, bandı taşırmasın diye en fazla 1,5 kat */
+export function pdfLogoBox(scale: number | undefined): { width: number; height: number } {
+  const ratio = Math.min(1.5, (scale ?? LOGO_SCALE.default) / 100);
+  return { width: Math.round(110 * ratio), height: Math.round(32 * ratio) };
+}
+
 export type ExportLogo = {
   /** data:image/...;base64,... */
   dataUrl: string;

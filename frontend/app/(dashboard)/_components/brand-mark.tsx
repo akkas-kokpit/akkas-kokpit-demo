@@ -2,7 +2,7 @@
 
 import { useLiveSessionUser } from "@/components/auth/live-session-user";
 import { KokpitLogo } from "@/components/brand/kokpit-logo";
-import { tenantLogoSrc } from "@/lib/tenant-logo";
+import { menuLogoBox, tenantLogoSrc } from "@/lib/tenant-logo";
 import { cn } from "@/lib/utils";
 
 /**
@@ -46,12 +46,16 @@ export function BrandMark({
     // Logo zeminsiz, doğrudan menünün üstünde durur (Firmalar > Logo'da koyu
     // zemine göre hazırlanır). Altındaki koqpit yazısıyla aşağı yukarı aynı boyda.
     return (
-      <div title={tenantName} className="flex max-w-full flex-col items-center gap-1">
+      <div
+        title={tenantName}
+        className={cn("flex max-w-full flex-col items-center gap-1", !compact && "w-full")}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={logoSrc}
           alt={tenantName}
-          className="max-h-6 max-w-24 w-auto object-contain"
+          style={menuLogoBox(tenant?.logoScale, compact)}
+          className="w-auto object-contain"
         />
         {!compact && <KoqpitWord className="w-[58px]" />}
       </div>
